@@ -17,7 +17,7 @@ CatchNextTrading 온프레미스 서버의 배포 상태와 배포 자동화를 
 sudo bash /home/wcwdfu/deployment/scripts/install-actions-runner.sh
 ```
 
-스크립트는 `canect-deploy` 전용 계정을 만들고 이 저장소 전용 runner를 systemd 서비스로 등록합니다. Docker 그룹은 사실상 root에 가까운 권한이므로 runner 범위를 조직 전체로 넓히지 않습니다.
+스크립트는 `cnt-auto-deploy` 전용 계정을 만들고 이 저장소 전용 runner를 systemd 서비스로 등록합니다. Docker 그룹은 사실상 root에 가까운 권한이므로 runner 범위를 조직 전체로 넓히지 않습니다.
 
 설치 후 GitHub의 `Actions` 탭에서 `Self-hosted runner smoke test`를 실행합니다.
 

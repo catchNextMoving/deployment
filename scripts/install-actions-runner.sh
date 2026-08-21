@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 readonly REPOSITORY="catchNextMoving/deployment"
-readonly RUNNER_USER="canect-deploy"
+readonly RUNNER_USER="cnt-auto-deploy"
 readonly RUNNER_NAME="wcwdfu-server-deploy-01"
 readonly RUNNER_LABELS="canect-onprem,deployment"
 readonly RUNNER_ROOT="/opt/catchnexttrading/actions-runner"
