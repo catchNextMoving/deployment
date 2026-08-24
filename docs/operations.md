@@ -9,7 +9,7 @@
 | `analyize-server` | `ghcr.io/catchnextmoving/analyize-server` | Blue/Green, readiness 성공 후 내부 Nginx 전환 |
 | `weasel-batch` | `ghcr.io/catchnextmoving/weasel-batch` | 상시 실행하지 않고 systemd에서 one-shot 실행 |
 
-PostgreSQL, 세션 Redis, 검색 전용 Redis는 애플리케이션 color와 무관하게 한 벌만 운영합니다.
+PostgreSQL 18 + pgvector와 Redis 8.2 Extended 계열은 애플리케이션 color와 무관하게 한 벌만 운영합니다.
 검색서버는 별도 `search_readonly` PostgreSQL 계정을 사용합니다. 현재 정책에 따라 자동 DB 백업은
 구성하지 않습니다.
 
