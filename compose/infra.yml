@@ -2,7 +2,7 @@ name: catchnext-infra
 
 services:
   postgres:
-    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg16}
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:pg18}
     container_name: catchnext-postgres
     restart: unless-stopped
     environment:
@@ -12,7 +12,7 @@ services:
       SEARCH_DB_USERNAME: ${SEARCH_DB_USERNAME:?SEARCH_DB_USERNAME is required}
       SEARCH_DB_PASSWORD: ${SEARCH_DB_PASSWORD:?SEARCH_DB_PASSWORD is required}
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql
       - ../infra/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
@@ -26,7 +26,7 @@ services:
           - postgres
 
   session-redis:
-    image: ${REDIS_IMAGE:-redis:7.4-alpine}
+    image: ${REDIS_IMAGE:-redis:8.2-alpine}
     container_name: catchnext-session-redis
     restart: unless-stopped
     environment:
@@ -48,7 +48,7 @@ services:
           - session-redis
 
   search-redis:
-    image: ${REDIS_IMAGE:-redis:7.4-alpine}
+    image: ${REDIS_IMAGE:-redis:8.2-alpine}
     container_name: catchnext-search-redis
     restart: unless-stopped
     environment:
@@ -71,11 +71,11 @@ services:
 
 volumes:
   postgres-data:
-    name: catchnext-postgres-data
+    name: catchnext-postgres18-data
   session-redis-data:
-    name: catchnext-session-redis-data
+    name: catchnext-session-redis82-data
   search-redis-data:
-    name: catchnext-search-redis-data
+    name: catchnext-search-redis82-data
 
 networks:
   internal:
