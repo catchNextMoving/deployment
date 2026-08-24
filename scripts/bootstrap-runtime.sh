@@ -80,7 +80,7 @@ if [[ ! -e "${CONFIG_ROOT}/analyize.env" ]]; then
   rm -f -- "${temporary}"
 fi
 
-runuser -u "${RUNNER_USER}" -- bash "${REPOSITORY_ROOT}/scripts/sync-runtime.sh"
+bash "${REPOSITORY_ROOT}/scripts/sync-runtime.sh"
 
 if [[ ! -e "${RUNTIME_ROOT}/state/nginx/api-upstream.conf" ]]; then
   printf 'server 127.0.0.1:18180;\n' > "${RUNTIME_ROOT}/state/nginx/api-upstream.conf"
@@ -115,6 +115,7 @@ visudo -cf /etc/sudoers.d/catchnext-deployment-nginx
 systemctl daemon-reload
 nginx -t
 systemctl enable --now nginx
+systemctl reload nginx
 
 echo
 echo "Runtime bootstrap completed."
