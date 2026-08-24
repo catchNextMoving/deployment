@@ -13,6 +13,8 @@ psql \
   --set=app_user="${POSTGRES_USER}" \
   --set=readonly_user="${SEARCH_DB_USERNAME}" \
   --set=readonly_password="${SEARCH_DB_PASSWORD}" <<'SQL'
+create extension if not exists vector;
+
 select format(
   'create role %I login password %L',
   :'readonly_user',
