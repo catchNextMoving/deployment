@@ -29,9 +29,13 @@ install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 "${RUNTIME_ROOT}/stat
 install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 "${RUNTIME_ROOT}/state/pending"
 install -d -o "${RUNNER_USER}" -g www-data -m 2750 "${RUNTIME_ROOT}/frontend"
 install -d -o "${RUNNER_USER}" -g www-data -m 2750 "${RUNTIME_ROOT}/frontend/releases"
-install -d -o 10001 -g 10001 -m 0750 "${RUNTIME_ROOT}/data/attachments/chat"
-install -d -o 10001 -g 10001 -m 0750 "${RUNTIME_ROOT}/data/attachments/community"
-install -d -o 10001 -g 10001 -m 0750 "${RUNTIME_ROOT}/data/binance"
+container_data_directories=(
+  "${RUNTIME_ROOT}/data/attachments/chat"
+  "${RUNTIME_ROOT}/data/attachments/community"
+  "${RUNTIME_ROOT}/data/binance"
+)
+install -d -o root -g root -m 0750 "${container_data_directories[@]}"
+chown 10001:10001 "${container_data_directories[@]}"
 install -d -o root -g "${RUNNER_USER}" -m 0750 "${CONFIG_ROOT}"
 
 env_value() {
