@@ -1,0 +1,28 @@
+# 로컬 환경설정 및 시크릿 파일
+.env
+.env.*
+*.env
+*.env.*
+!*.env.example
+
+# 개인키, 인증서 키 저장소 및 자격증명 파일
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+credentials
+credentials.*
+secrets
+secrets.*
+*.secret
+
+# 로컬 편집기 및 운영체제 파일
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
