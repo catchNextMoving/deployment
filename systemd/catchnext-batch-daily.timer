@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the CatchNextTrading automatic daily Binance batch
+
+[Timer]
+# Proposed only. Confirm the business schedule before enabling this timer.
+OnCalendar=*-*-* 03:00:00 Asia/Seoul
+Persistent=true
+Unit=catchnext-batch-daily.service
+
+[Install]
+WantedBy=timers.target

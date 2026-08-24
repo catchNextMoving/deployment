@@ -1,0 +1,22 @@
+services:
+  weasel-batch:
+    image: ${IMAGE:?IMAGE is required}
+    pull_policy: never
+    env_file:
+      - /etc/catchnexttrading/weasel.env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - /opt/catchnexttrading/data/binance:/data/binance
+    networks:
+      - internal
+    labels:
+      io.catchnexttrading.role: one-shot-batch
+    restart: "no"
+
+networks:
+  internal:
+    name: catchnext-internal
+    external: true

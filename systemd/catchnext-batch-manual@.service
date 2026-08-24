@@ -1,0 +1,12 @@
+[Unit]
+Description=CatchNextTrading manual daily batch request %i
+Requires=docker.service
+After=docker.service
+ConditionPathExists=/opt/catchnexttrading/state/deployment-enabled
+
+[Service]
+Type=oneshot
+User=cnt-auto-deploy
+Group=cnt-auto-deploy
+ExecStart=/opt/catchnexttrading/runtime/scripts/run-batch.sh manual %i
+TimeoutStartSec=infinity
