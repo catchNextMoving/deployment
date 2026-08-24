@@ -16,7 +16,7 @@ for file in infra.env weasel.env analyize.env; do
     echo "Missing configuration: ${path}" >&2
     exit 1
   fi
-  if grep -q 'change-me' "${path}"; then
+  if grep -Eq '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=.*change-me' "${path}"; then
     echo "Unresolved change-me value: ${path}" >&2
     exit 1
   fi

@@ -8,7 +8,7 @@ readonly CONFIG_FILE="/etc/catchnexttrading/infra.env"
   echo "Missing configuration: ${CONFIG_FILE}" >&2
   exit 1
 }
-if grep -q 'change-me' "${CONFIG_FILE}"; then
+if grep -Eq '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*=.*change-me' "${CONFIG_FILE}"; then
   echo "Unresolved change-me value: ${CONFIG_FILE}" >&2
   exit 1
 fi
