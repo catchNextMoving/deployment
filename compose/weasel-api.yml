@@ -1,0 +1,24 @@
+services:
+  weasel-api:
+    image: ${IMAGE:?IMAGE is required}
+    pull_policy: never
+    container_name: weasel-api-${COLOR:?COLOR is required}
+    restart: unless-stopped
+    env_file:
+      - /etc/catchnexttrading/weasel.env
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+    ports:
+      - "127.0.0.1:${HOST_PORT:?HOST_PORT is required}:8080"
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - /opt/catchnexttrading/data/attachments:/data/attachments
+    stop_grace_period: 45s
+    networks:
+      - internal
+
+networks:
+  internal:
+    name: catchnext-internal
+    external: true

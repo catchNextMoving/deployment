@@ -1,0 +1,20 @@
+services:
+  analyize-server:
+    image: ${IMAGE:?IMAGE is required}
+    pull_policy: never
+    container_name: analyize-server-${COLOR:?COLOR is required}
+    restart: unless-stopped
+    env_file:
+      - /etc/catchnexttrading/analyize.env
+    environment:
+      APP_ENV: prod
+    ports:
+      - "127.0.0.1:${HOST_PORT:?HOST_PORT is required}:8000"
+    stop_grace_period: 30s
+    networks:
+      - internal
+
+networks:
+  internal:
+    name: catchnext-internal
+    external: true
