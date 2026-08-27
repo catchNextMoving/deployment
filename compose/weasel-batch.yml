@@ -6,8 +6,6 @@ services:
       - /etc/catchnexttrading/weasel.env
     environment:
       SPRING_PROFILES_ACTIVE: prod
-    extra_hosts:
-      - host.docker.internal:host-gateway
     volumes:
       - /opt/catchnexttrading/data/binance:/data/binance
     networks:

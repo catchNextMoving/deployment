@@ -62,8 +62,19 @@ GHCR package Actions read 권한으로 private 이미지를 pull합니다.
 - `web-front`는 컨테이너를 상시 실행하지 않고 `/dist`를 고유 release 디렉터리에 추출한 뒤
   `current` symlink를 원자적으로 바꿉니다.
 - `weasel-batch`는 실행 이미지만 기록하며 systemd가 자동 또는 수동 one-shot 작업으로 실행합니다.
-- PostgreSQL, 두 Redis와 로컬 SSD 데이터는 애플리케이션 color와 무관하게 한 벌만 공유합니다.
-- 호스트에 설치한 Nginx가 내부 진입점과 color 전환을 소유하며 애플리케이션 이미지에 포함되지 않습니다.
+- PostgreSQL, 두 Redis, 내부 검색 gateway와 로컬 SSD 데이터는 애플리케이션 color와 무관하게 한 벌만 공유합니다.
+- 호스트 Nginx는 공개 프론트/API ingress와 API color 전환을 소유합니다.
+- Docker 내부 `search-gateway`가 검색서버 color 전환을 소유하며 외부 또는 호스트 포트를 공개하지 않습니다.
+
+## 내부 검색 라우팅
+
+- API는 `catchnext-internal` 네트워크의 고정 DNS `http://search-gateway:8000`만 호출합니다.
+- 내부 gateway는 Nginx 컨테이너로 실행하며 활성 `analyize-server-blue:8000` 또는
+  `analyize-server-green:8000`으로 요청을 전달합니다.
+- 검색서버 배포 스크립트가 gateway 설정을 원자 교체하고 설정 검사, reload와 실제 검색 readiness를
+  확인합니다. 실패하면 이전 설정을 복구하고 새 color를 내립니다.
+- API와 검색서버 사이 요청은 Docker 네트워크 안에서 끝나며 `host.docker.internal`, `docker0`, 호스트
+  방화벽 또는 고정 bridge IP에 의존하지 않습니다.
 
 ## 외부 ingress 단계
 
@@ -82,8 +93,9 @@ GHCR package Actions read 권한으로 private 이미지를 pull합니다.
 
 - `blue`와 `green`은 API와 검색 애플리케이션만 두 벌로 실행합니다.
 - PostgreSQL과 영속 데이터는 한 벌을 공유합니다.
-- 새 color가 readiness에 성공하기 전에는 Nginx upstream을 전환하지 않습니다.
-- 실패 시 현재 color와 upstream을 유지합니다.
+- API 새 color는 자체 readiness와 컨테이너 내부의 검색 gateway readiness가 모두 성공한 뒤 호스트 Nginx upstream을 전환합니다.
+- 검색서버 새 color는 자체 readiness 성공 뒤 내부 gateway upstream을 전환하고 gateway 경유 readiness를 다시 확인합니다.
+- 실패 시 현재 color와 해당 upstream을 유지합니다.
 - 전환 후 이전 color는 다음 배포에서 그 color를 다시 사용할 때까지 남아 롤백 기반이 됩니다.
 - DB migration은 구버전과 신버전이 동시에 사용할 수 있도록 expand/contract 방식으로 작성합니다.
 - 스케줄러와 배치 작업은 Blue/Green 컨테이너에서 실행하지 않고 별도 one-shot 경로로 분리합니다.
@@ -92,7 +104,9 @@ GHCR package Actions read 권한으로 private 이미지를 pull합니다.
 
 - Workflow `concurrency`와 서버의 `flock`으로 모든 중앙 배포를 직렬화합니다.
 - `latest`나 가변 태그가 아니라 검증된 image digest만 pull하고 실행합니다.
-- API와 검색서버는 readiness 실패 시 트래픽을 전환하지 않습니다.
+- API와 검색서버는 자체 readiness 실패 시 트래픽을 전환하지 않습니다.
+- API는 새 컨테이너에서 내부 검색 gateway 연결을 확인하지 못하면 공개 upstream을 전환하지 않습니다.
+- 내부 검색 gateway는 새 검색 color 연결을 확인하지 못하면 이전 설정으로 rollback합니다.
 - 프론트는 완성된 release만 공개하고 동일 digest 재실행 시 기존 검증본을 재사용합니다.
 - 배포 비활성 상태의 요청은 서비스별 최신 pending 상태만 기록하며 자동 재생하지 않습니다.
 - 운영 비밀값은 Git에 저장하지 않고 `/etc/catchnexttrading`에서 읽습니다.

@@ -3,8 +3,12 @@ set -Eeuo pipefail
 
 readonly RUNTIME_ROOT="/opt/catchnexttrading/runtime"
 readonly STATE_ROOT="/opt/catchnexttrading/state"
+readonly CONFIG_ROOT="/etc/catchnexttrading"
 readonly FRONTEND_ROOT="/opt/catchnexttrading/frontend"
 readonly LOCK_FILE="${STATE_ROOT}/deployment.lock"
+readonly SEARCH_GATEWAY_CONTAINER="catchnext-search-gateway"
+readonly SEARCH_GATEWAY_CONFIG_DIR="${STATE_ROOT}/search-gateway"
+readonly SEARCH_GATEWAY_CONFIG="${SEARCH_GATEWAY_CONFIG_DIR}/default.conf"
 
 usage() {
   echo "Usage: $0 <service> <image@sha256:digest> <source_repository> <source_sha>" >&2
@@ -53,7 +57,11 @@ esac
   exit 2
 }
 
-install -d -m 0750 "${STATE_ROOT}" "${STATE_ROOT}/pending" "${STATE_ROOT}/nginx"
+install -d -m 0750 \
+  "${STATE_ROOT}" \
+  "${STATE_ROOT}/pending" \
+  "${STATE_ROOT}/nginx" \
+  "${SEARCH_GATEWAY_CONFIG_DIR}"
 exec 9>"${LOCK_FILE}"
 flock 9
 
@@ -76,6 +84,126 @@ docker pull "${image}"
 reload_nginx() {
   sudo /usr/sbin/nginx -t
   sudo /usr/bin/systemctl reload nginx
+}
+
+search_gateway_compose() {
+  docker compose \
+    --project-name catchnext-infra \
+    --env-file "${CONFIG_ROOT}/infra.env" \
+    --file "${RUNTIME_ROOT}/compose/infra.yml" \
+    "$@"
+}
+
+render_search_gateway_config() {
+  local color="$1"
+  local target="$2"
+
+  [[ "${color}" == "blue" || "${color}" == "green" ]] || {
+    echo "Invalid search gateway color: ${color}" >&2
+    return 1
+  }
+  sed "s|__SEARCH_UPSTREAM__|analyize-server-${color}:8000|" \
+    "${RUNTIME_ROOT}/nginx/search-gateway.conf.template" \
+    > "${target}"
+  chmod 0640 "${target}"
+}
+
+restore_search_gateway() {
+  local backup="$1"
+  local had_previous_config="$2"
+
+  if [[ "${had_previous_config}" == "true" ]]; then
+    mv -Tf -- "${backup}" "${SEARCH_GATEWAY_CONFIG}"
+  else
+    rm -f -- "${SEARCH_GATEWAY_CONFIG}"
+  fi
+  search_gateway_compose up --detach --wait search-gateway >/dev/null 2>&1 || true
+  docker exec "${SEARCH_GATEWAY_CONTAINER}" nginx -t >/dev/null 2>&1 || true
+  docker exec "${SEARCH_GATEWAY_CONTAINER}" nginx -s reload >/dev/null 2>&1 || true
+}
+
+probe_search_gateway() {
+  local attempt
+  for attempt in $(seq 1 10); do
+    if docker exec "${SEARCH_GATEWAY_CONTAINER}" \
+      wget -q -T 3 -t 1 -O /dev/null \
+      http://127.0.0.1:8000/api/v1/health/readiness; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+activate_search_gateway() {
+  local color="$1"
+  local backup=""
+  local had_previous_config="false"
+
+  if [[ -f "${SEARCH_GATEWAY_CONFIG}" ]]; then
+    backup="$(mktemp "${SEARCH_GATEWAY_CONFIG}.rollback.XXXXXX")"
+    cp -- "${SEARCH_GATEWAY_CONFIG}" "${backup}"
+    had_previous_config="true"
+  fi
+
+  if ! render_search_gateway_config "${color}" "${SEARCH_GATEWAY_CONFIG}.next"; then
+    [[ -n "${backup}" ]] && rm -f -- "${backup}"
+    return 1
+  fi
+  mv -Tf -- "${SEARCH_GATEWAY_CONFIG}.next" "${SEARCH_GATEWAY_CONFIG}"
+
+  if ! search_gateway_compose up --detach --wait search-gateway \
+    || ! docker exec "${SEARCH_GATEWAY_CONTAINER}" nginx -t \
+    || ! docker exec "${SEARCH_GATEWAY_CONTAINER}" nginx -s reload \
+    || ! probe_search_gateway; then
+    echo "Search gateway activation failed for analyize-server ${color}" >&2
+    restore_search_gateway "${backup}" "${had_previous_config}"
+    [[ -n "${backup}" && -e "${backup}" ]] && rm -f -- "${backup}"
+    return 1
+  fi
+
+  [[ -n "${backup}" ]] && rm -f -- "${backup}"
+  return 0
+}
+
+verify_search_from_api() {
+  local color="$1"
+  local container="weasel-api-${color}"
+  local probe_image
+  local attempt
+
+  probe_image="$(docker inspect "${SEARCH_GATEWAY_CONTAINER}" --format "{{.Config.Image}}")"
+  [[ -n "${probe_image}" ]] || {
+    echo "Search gateway probe image was not found." >&2
+    return 1
+  }
+
+  for attempt in $(seq 1 10); do
+    if docker run --rm --pull never \
+      --network "container:${container}" \
+      --entrypoint wget "${probe_image}" \
+      -q -T 3 -t 1 -O /dev/null \
+      http://search-gateway:8000/api/v1/health/readiness; then
+      return 0
+    fi
+    sleep 1
+  done
+
+  echo "Search gateway is not reachable from ${container}" >&2
+  return 1
+}
+
+stop_target_deployment() {
+  local compose_file="$1"
+  local compose_service="$2"
+  local color="$3"
+  local port="$4"
+
+  IMAGE="${image}" COLOR="${color}" HOST_PORT="${port}" \
+    docker compose \
+      --project-name "catchnext-${service}-${color}" \
+      --file "${compose_file}" \
+      down
 }
 
 deploy_frontend() {
@@ -144,7 +272,7 @@ deploy_blue_green() {
   local compose_service="$2"
   local health_path="$3"
   local state_file="${STATE_ROOT}/${service}.env"
-  local active_color="" target_color target_port upstream_file old_upstream="" attempt
+  local active_color="" target_color target_port upstream_file old_upstream="" search_color="" attempt
 
   if [[ -s "${state_file}" ]]; then
     active_color="$(sed -n 's/^color=//p' "${state_file}" | head -n 1)"
@@ -164,33 +292,59 @@ deploy_blue_green() {
     *) echo "No port mapping for ${service}:${target_color}" >&2; exit 1 ;;
   esac
 
-  IMAGE="${image}" COLOR="${target_color}" HOST_PORT="${target_port}"     docker compose       --project-name "catchnext-${service}-${target_color}"       --file "${compose_file}"       up --detach --force-recreate "${compose_service}"
+  IMAGE="${image}" COLOR="${target_color}" HOST_PORT="${target_port}" \
+    docker compose \
+      --project-name "catchnext-${service}-${target_color}" \
+      --file "${compose_file}" \
+      up --detach --force-recreate "${compose_service}"
 
   for attempt in $(seq 1 60); do
-    if curl --fail --silent --show-error --max-time 3       "http://127.0.0.1:${target_port}${health_path}" >/dev/null; then
+    if curl --fail --silent --show-error --max-time 3 \
+      "http://127.0.0.1:${target_port}${health_path}" >/dev/null; then
       break
     fi
     if [[ "${attempt}" -eq 60 ]]; then
       echo "Health check failed for ${service} ${target_color}" >&2
-      IMAGE="${image}" COLOR="${target_color}" HOST_PORT="${target_port}"         docker compose           --project-name "catchnext-${service}-${target_color}"           --file "${compose_file}"           down
+      stop_target_deployment "${compose_file}" "${compose_service}" "${target_color}" "${target_port}"
       exit 1
     fi
     sleep 2
   done
 
-  if [[ "${service}" == "weasel-api" ]]; then
-    upstream_file="${STATE_ROOT}/nginx/api-upstream.conf"
+  if [[ "${service}" == "analyize-server" ]]; then
+    if ! activate_search_gateway "${target_color}"; then
+      stop_target_deployment "${compose_file}" "${compose_service}" "${target_color}" "${target_port}"
+      exit 1
+    fi
   else
-    upstream_file="${STATE_ROOT}/nginx/search-upstream.conf"
-  fi
-  [[ -f "${upstream_file}" ]] && old_upstream="$(<"${upstream_file}")"
-  printf 'server 127.0.0.1:%s;\n' "${target_port}" > "${upstream_file}.next"
-  mv -Tf -- "${upstream_file}.next" "${upstream_file}"
+    if [[ ! -s "${STATE_ROOT}/analyize-server.env" ]]; then
+      echo "Active analyize-server deployment state is missing." >&2
+      stop_target_deployment "${compose_file}" "${compose_service}" "${target_color}" "${target_port}"
+      exit 1
+    fi
+    search_color="$(sed -n "s/^color=//p" "${STATE_ROOT}/analyize-server.env" | head -n 1)"
+    if [[ "${search_color}" != "blue" && "${search_color}" != "green" ]]; then
+      echo "Invalid active analyize-server color: ${search_color}" >&2
+      stop_target_deployment "${compose_file}" "${compose_service}" "${target_color}" "${target_port}"
+      exit 1
+    fi
+    if ! activate_search_gateway "${search_color}" \
+      || ! verify_search_from_api "${target_color}"; then
+      stop_target_deployment "${compose_file}" "${compose_service}" "${target_color}" "${target_port}"
+      exit 1
+    fi
 
-  if ! reload_nginx; then
-    printf '%s\n' "${old_upstream}" > "${upstream_file}"
-    reload_nginx
-    exit 1
+    upstream_file="${STATE_ROOT}/nginx/api-upstream.conf"
+    [[ -f "${upstream_file}" ]] && old_upstream="$(<"${upstream_file}")"
+    printf 'server 127.0.0.1:%s;\n' "${target_port}" > "${upstream_file}.next"
+    mv -Tf -- "${upstream_file}.next" "${upstream_file}"
+
+    if ! reload_nginx; then
+      printf '%s\n' "${old_upstream}" > "${upstream_file}"
+      reload_nginx
+      stop_target_deployment "${compose_file}" "${compose_service}" "${target_color}" "${target_port}"
+      exit 1
+    fi
   fi
 
   {

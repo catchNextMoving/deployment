@@ -28,6 +28,7 @@ usermod --append --groups www-data "${RUNNER_USER}"
 install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 "${RUNTIME_ROOT}/runtime"
 install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 "${RUNTIME_ROOT}/state"
 install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 "${RUNTIME_ROOT}/state/nginx"
+install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 "${RUNTIME_ROOT}/state/search-gateway"
 install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 "${RUNTIME_ROOT}/state/pending"
 install -d -o "${RUNNER_USER}" -g www-data -m 2750 "${RUNTIME_ROOT}/frontend"
 install -d -o "${RUNNER_USER}" -g www-data -m 2750 "${RUNTIME_ROOT}/frontend/releases"
@@ -87,11 +88,15 @@ bash "${REPOSITORY_ROOT}/scripts/sync-runtime.sh"
 if [[ ! -e "${RUNTIME_ROOT}/state/nginx/api-upstream.conf" ]]; then
   printf 'server 127.0.0.1:18180;\n' > "${RUNTIME_ROOT}/state/nginx/api-upstream.conf"
 fi
-if [[ ! -e "${RUNTIME_ROOT}/state/nginx/search-upstream.conf" ]]; then
-  printf 'server 127.0.0.1:18000;\n' > "${RUNTIME_ROOT}/state/nginx/search-upstream.conf"
-fi
 chown "${RUNNER_USER}:${RUNNER_USER}" "${RUNTIME_ROOT}/state/nginx/"*.conf
 chmod 0640 "${RUNTIME_ROOT}/state/nginx/"*.conf
+if [[ ! -e "${RUNTIME_ROOT}/state/search-gateway/default.conf" ]]; then
+  sed 's|__SEARCH_UPSTREAM__|analyize-server-blue:8000|' \
+    "${REPOSITORY_ROOT}/nginx/search-gateway.conf.template" \
+    > "${RUNTIME_ROOT}/state/search-gateway/default.conf"
+fi
+chown "${RUNNER_USER}:${RUNNER_USER}" "${RUNTIME_ROOT}/state/search-gateway/default.conf"
+chmod 0640 "${RUNTIME_ROOT}/state/search-gateway/default.conf"
 
 install -d -o root -g root -m 0755 /var/lib/letsencrypt/.well-known/acme-challenge
 install -d -o root -g root -m 0755 /etc/letsencrypt/renewal-hooks/deploy

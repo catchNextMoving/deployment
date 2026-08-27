@@ -6,7 +6,7 @@
 |---|---|---|
 | `web-front` | `ghcr.io/catchnextmoving/web-front` | `/dist`를 source SHA와 image digest 고유 release로 추출한 뒤 symlink 원자 교체 |
 | `weasel-api` | `ghcr.io/catchnextmoving/weasel-api` | Blue/Green, readiness 성공 후 Nginx 전환 |
-| `analyize-server` | `ghcr.io/catchnextmoving/analyize-server` | Blue/Green, readiness 성공 후 내부 Nginx 전환 |
+| `analyize-server` | `ghcr.io/catchnextmoving/analyize-server` | Blue/Green, readiness 성공 후 Docker 내부 gateway 전환 |
 | `weasel-batch` | `ghcr.io/catchnextmoving/weasel-batch` | 상시 실행하지 않고 systemd에서 one-shot 실행 |
 
 PostgreSQL 18 + pgvector와 Redis 8.2 Extended 계열은 애플리케이션 color와 무관하게 한 벌만 운영합니다.
@@ -22,6 +22,7 @@ PostgreSQL 18 + pgvector와 Redis 8.2 Extended 계열은 애플리케이션 colo
 - `/etc/catchnexttrading/analyize.env`: 검색서버 운영 환경
 - `/opt/catchnexttrading/runtime`: 중앙 Compose와 배포 스크립트
 - `/opt/catchnexttrading/state`: 활성 color, 이미지 digest, pending 요청
+- `/opt/catchnexttrading/state/search-gateway`: 활성 검색 color를 가리키는 내부 gateway 설정
 - `/opt/catchnexttrading/frontend`: 프론트 정적 release와 `current` symlink
 - `/opt/catchnexttrading/data/attachments/chat`: 채팅 이미지 로컬 SSD 저장 경로
 - `/opt/catchnexttrading/data/attachments/community`: 커뮤니티 이미지 로컬 SSD 저장 경로
@@ -60,8 +61,8 @@ bootstrap은 다음 작업을 수행합니다.
 - runner에 Nginx 설정검사와 reload만 허용하는 sudoers 설치
 - Ubuntu 기본 Nginx 공개 사이트 비활성화
 
-`start-infra.sh`는 PostgreSQL+pgvector, 세션 Redis, 검색 Redis만 시작합니다. 데이터베이스와 Redis는
-호스트 포트를 공개하지 않고 `catchnext-internal` Docker 네트워크에서만 접근할 수 있습니다. 새
+`start-infra.sh`는 PostgreSQL+pgvector, 세션 Redis, 검색 Redis와 내부 검색 gateway를 시작합니다.
+이 서비스들은 호스트 포트를 공개하지 않고 `catchnext-internal` Docker 네트워크에서만 접근할 수 있습니다. 새
 PostgreSQL volume의 최초 초기화 때 pgvector extension과 `search_readonly` 계정을 만들고, 이후 기동에서도
 pgvector extension 존재 여부를 다시 확인합니다.
 
@@ -149,10 +150,14 @@ pending 요청은 활성화 후 자동 실행되지 않습니다. GHCR package r
 
 스크립트는 서비스별 허용 소스 저장소와 이미지 이름을 검증하고 전체 배포 lock을 잡습니다.
 
-API와 검색서버는 비활성 color를 새 digest로 기동합니다. readiness는 최대 60회 시도하며 각 요청의
-timeout은 3초, 시도 간 대기는 2초입니다. 성공해야 Nginx upstream을 원자적으로 바꾸고 reload합니다.
-readiness 실패 시 target color를 내리고 기존 upstream을 유지합니다. Nginx reload 실패 시에도 이전
-upstream을 복구합니다. 정상 전환된 직전 color는 다음 배포까지 남습니다.
+API와 검색서버는 비활성 color를 새 digest로 기동합니다. 자체 readiness는 최대 60회 시도하며 각 요청의
+timeout은 3초, 시도 간 대기는 2초입니다. 검색서버는 성공 후 Docker 내부 gateway upstream을 새 color로
+원자 교체하고 gateway 경유 readiness를 확인합니다. 실패하면 gateway 설정을 복구하고 target color를 내립니다.
+
+API는 자체 readiness 성공 후 새 API 컨테이너 안에서 `http://search-gateway:8000/api/v1/health/readiness`를
+최대 10회 확인합니다. 이 연결 검사가 성공해야 호스트 Nginx의 공개 API upstream을 전환합니다. 연결 검사나
+Nginx reload가 실패하면 target color를 내리고 현재 공개 API를 유지합니다. 정상 전환된 직전 color는 다음
+배포까지 남습니다.
 
 프론트는 실행 컨테이너로 서비스하지 않습니다. 이미지의 `/dist`를
 `releases/<source_sha>-<image_digest>` 고유 경로에 추출하고 `index.html`을 확인한 뒤
@@ -163,6 +168,23 @@ upstream을 복구합니다. 정상 전환된 직전 color는 다음 배포까�
 Batch 배포는 활성 digest만 기록합니다. 어드민 API가 DB에 저장한 `QUEUED` 수동 요청은 30초 간격
 systemd timer가 숫자 request ID를 찾아 one-shot 컨테이너에 전달합니다.
 
+### 기존 host-gateway 검색 경로 전환
+
+기존 운영 서버는 다음 순서로 무중단 전환합니다.
+
+1. 이 변경이 중앙 저장소 `main`에 병합된 뒤 현재 승인된 API image digest와 source SHA로 `weasel-api`
+   중앙 배포 Workflow를 다시 실행합니다.
+2. Workflow가 최신 런타임을 동기화하고 내부 gateway를 현재 활성 검색 color로 기동합니다. 새 API color는
+   Compose가 주입한 `SEARCH_ENGINE_BASE_URL=http://search-gateway:8000`으로 gateway 연결을 확인한 뒤 공개됩니다.
+3. API 컨테이너에서 gateway readiness와 실제 검색을 확인합니다. 기존 `/etc/catchnexttrading/weasel.env`의
+   host-gateway 값은 Compose 환경변수가 우선하므로 전환을 막지 않습니다.
+4. API 전환 성공 후에만 `sudo bash /home/wcwdfu/deployment/scripts/bootstrap-runtime.sh`를 다시 실행하여
+   호스트 Nginx의 기존 `172.17.0.1:19000` listener를 제거합니다.
+
+검색서버 이미지는 이 전환을 위해 다시 빌드할 필요가 없습니다. 이후 검색서버 배포부터 내부 gateway가 활성
+color를 원자적으로 전환합니다. API 전환 전에 bootstrap을 먼저 다시 실행하면 기존 API의 검색 경로가 끊기므로
+순서를 바꾸지 않습니다.
+
 ## 7. 내부 포트와 Nginx
 
 | 용도 | 호스트 바인딩 | 공개 여부 |
@@ -172,12 +194,12 @@ systemd timer가 숫자 request ID를 찾아 one-shot 컨테이너에 전달합�
 | 프론트와 API 내부 진입점 | `127.0.0.1:18080` | 외부 비공개 |
 | 검색 Blue/Green | `127.0.0.1:18000`, `127.0.0.1:18001` | 외부 비공개 |
 | API Blue/Green | `127.0.0.1:18180`, `127.0.0.1:18181` | 외부 비공개 |
-| API 컨테이너의 검색 접근 | `172.17.0.1:19000` | Docker host gateway 전용 |
+| API 컨테이너의 검색 접근 | `search-gateway:8000` | `catchnext-internal` 전용, 호스트 바인딩 없음 |
 | PostgreSQL·Redis | `catchnext-internal` Docker network | 호스트 포트 없음 |
 
-Nginx는 Docker 컨테이너가 아니라 Ubuntu 호스트의 systemd 서비스로 운영합니다. 공개 HTTPS의
-`/api`, `/oauth2`, `/login`은 활성 API color로 전달하고 나머지 경로는 프론트 정적 파일을
-제공합니다. 검색서버는 외부에 직접 공개하지 않습니다.
+호스트 Nginx는 Ubuntu systemd 서비스로 실행하며 공개 HTTPS의 `/api`, `/oauth2`, `/login`을 활성 API
+color로 전달하고 나머지 경로는 프론트 정적 파일로 제공합니다. 별도 Nginx 컨테이너인 `search-gateway`는
+Docker 내부에서만 활성 검색 color를 라우팅합니다. 검색서버와 gateway는 외부에 직접 공개하지 않습니다.
 
 bootstrap은 다음 인증서와 개인키가 모두 있을 때 TLS 설정을 설치합니다.
 
