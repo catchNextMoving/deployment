@@ -99,6 +99,10 @@ GitHub App은 `deployment` 저장소에만 설치하고 Actions 권한을 write�
 | `catchNextMoving/analyize-server` | `CNT_DEPLOY_CLIENT_ID` | `CNT_DEPLOY_APP_PRIVATE_KEY` |
 | `catchNextMoving/web-front` | `CNT_DEPLOY_APP_CLIENT_ID` | `CNT_DEPLOY_APP_PRIVATE_KEY` |
 
+GitHub App token 발급은 `actions/create-github-app-token@v3`의 `client-id` 입력을 사용합니다. 기존
+`app-id` 입력은 deprecated이므로 새 Workflow나 수정에서 다시 사용하지 않습니다. 위 variable 이름은
+각 서비스의 `develop` Workflow에 반영된 현재 전환 규격이며 다음 릴리스 PR에 포함되어 `main`으로 이동합니다.
+
 각 GHCR package가 최초 생성된 뒤 package 설정의 Actions access에서
 `catchNextMoving/deployment` 저장소에 read 권한을 부여합니다.
 

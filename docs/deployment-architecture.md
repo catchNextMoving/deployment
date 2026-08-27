@@ -33,7 +33,8 @@ runner가 다시 online이 될 때까지 GitHub Actions에서 대기합니다.
 1. `deployment` 저장소는 `workflow_dispatch`와 네 입력(`service`, `image`, `source_repository`,
    `source_sha`)을 받습니다.
 2. Actions write 권한을 가진 GitHub App은 `deployment` 저장소에만 설치합니다.
-3. 서비스 Workflow가 짧게 유효한 installation token을 발급받습니다.
+3. 서비스 Workflow가 `actions/create-github-app-token@v3`의 `client-id` 입력으로 짧게 유효한
+   installation token을 발급받습니다. deprecated `app-id` 입력은 사용하지 않습니다.
 4. 서비스 Workflow는 GHCR digest로 고정한 이미지와 source commit을 중앙 Workflow에 전달합니다.
 
 개인 계정에 종속되는 장기 PAT는 사용하지 않습니다. 중앙 Workflow의 `GITHUB_TOKEN`은 별도로 부여한
