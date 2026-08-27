@@ -167,6 +167,7 @@ systemd timer가 숫자 request ID를 찾아 one-shot 컨테이너에 전달합�
 
 | 용도 | 호스트 바인딩 | 공개 여부 |
 |---|---|---|
+| 인증서 발급 준비 HTTP | `0.0.0.0:80`, `[::]:80` | ACME challenge와 상태 확인만 공개 |
 | 프론트와 API 내부 진입점 | `127.0.0.1:18080` | 외부 비공개 |
 | 검색 Blue/Green | `127.0.0.1:18000`, `127.0.0.1:18001` | 외부 비공개 |
 | API Blue/Green | `127.0.0.1:18180`, `127.0.0.1:18181` | 외부 비공개 |
@@ -175,19 +176,43 @@ systemd timer가 숫자 request ID를 찾아 one-shot 컨테이너에 전달합�
 
 Nginx는 Docker 컨테이너가 아니라 Ubuntu 호스트의 systemd 서비스로 운영합니다. `/api`, `/oauth2`,
 `/login`은 활성 API color로 전달하고 나머지 경로는 프론트 정적 파일을 제공합니다. 검색서버는 외부에
-직접 공개하지 않습니다.
+직접 공개하지 않습니다. 외부 HTTP 80은 인증서 발급 전 준비 단계이므로
+`/.well-known/acme-challenge/`와 `/deployment-health`만 응답하고 나머지는 503으로 차단합니다.
 
-## 8. 아직 활성화하지 않는 항목
+## 8. 외부 공개와 TLS 준비
 
-- 외부 TCP 80/443과 공유기 포트포워딩
-- 가비아 DNS를 온프레미스 공인 IP로 전환
+외부 공개는 다음 순서로 진행합니다.
+
+1. 변경된 Nginx 설정을 bootstrap으로 설치하고 TCP 80 리스너와 로컬 상태 응답을 확인합니다.
+2. UFW에서 TCP 80을 허용합니다. TCP 443은 TLS 설정을 추가할 때 허용합니다.
+3. 공유기에서 TCP 80과 443을 서버 `172.30.1.200`으로 포트포워딩합니다.
+4. 가비아의 `catchnexttrading.com`과 `www.catchnexttrading.com` A 레코드를 공인 IPv4
+   `39.26.103.69`로 변경합니다.
+5. 외부 네트워크에서 HTTP 상태 경로가 응답하는지 확인한 뒤 Let’s Encrypt 인증서를 발급합니다.
+6. 인증서를 참조하는 443 server와 HTTP→HTTPS, `www`→대표 도메인 리다이렉트를 추가합니다.
+7. Google OAuth 콜백을 최종 HTTPS 주소로 변경하고 외부 접속과 인증서 자동 갱신을 검증합니다.
+
+첫 단계 적용과 로컬 확인:
+
+```bash
+sudo bash /home/wcwdfu/deployment/scripts/bootstrap-runtime.sh
+curl --fail --header 'Host: catchnexttrading.com' http://127.0.0.1/deployment-health
+```
+
+정상 응답은 `ok`입니다. 인증서 발급 전에는 루트 경로가 의도적으로 503을 반환해야 합니다.
+
+아직 활성화하지 않는 항목:
+
+- 외부 TCP 443 애플리케이션 진입점
 - Let’s Encrypt TLS 인증서
 - 자동 일일 Binance batch timer
 - PostgreSQL과 로컬 SSD 파일 자동 백업
 
 목표 공개 주소는 `https://catchnexttrading.com`이며 `www.catchnexttrading.com`은 대표 주소로
-리다이렉트할 예정입니다. DNS를 바꾸기 전에 내부 배포와 health, 공유기 WAN 공인 IP, TCP 80/443
-포트포워딩을 확인해야 합니다. 검색서버, PostgreSQL과 Redis 포트는 외부에 공개하지 않습니다.
+리다이렉트할 예정입니다. 서버 내부 IP는 `172.30.1.200`이고, 2026-08-27에 확인한 공인 IPv4는
+`39.26.103.69`이며 기존 두 DNS A 레코드는 `3.39.145.21`을 가리킵니다. 공인 IP가 고정 회선인지
+공유기에서 확인해야 하며, 동적 IP라면 추후 DNS 자동 갱신 정책이 필요합니다. 검색서버, PostgreSQL과
+Redis 포트는 외부에 공개하지 않습니다.
 
 자동 일일 배치 시간은 별도 결정 후 `catchnext-batch-daily.timer`의 `OnCalendar`를 확정하고
 `systemctl enable --now catchnext-batch-daily.timer`로 활성화합니다. 저장소의 현재 `03:00 Asia/Seoul`
