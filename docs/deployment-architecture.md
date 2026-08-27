@@ -2,33 +2,42 @@
 
 ## 목표 흐름
 
-각 서비스 저장소의 `main` 브랜치 변경은 테스트와 이미지 빌드가 성공한 경우에만 온프레미스 배포를 요청합니다.
+운영 배포는 `main` 변경 즉시 실행하지 않습니다. 서비스 저장소의 `develop → main` 릴리스 PR을 사용자가
+merge commit 방식으로 병합하면 검증된 SemVer 태그를 만들고 이미지 발행과 중앙 배포 요청을 시작합니다.
 
 ```text
-service main merge
-  -> test
-  -> Docker image build
-  -> GHCR push (commit SHA 또는 digest)
-  -> deployment Workflow 호출
-  -> inactive color 기동
-  -> migration/health check
-  -> Nginx 전환
-  -> smoke test
-  -> 이전 color 대기 또는 롤백
+develop → main 릴리스 PR
+  -> PR 테스트와 릴리스 정보 검증
+  -> 사용자가 merge commit 방식으로 병합
+  -> main merge commit에 annotated SemVer 태그 생성
+  -> linux/amd64 Docker 이미지 빌드
+  -> GHCR에 릴리스 태그와 source SHA 태그 발행
+  -> image digest와 source SHA로 deployment Workflow 호출
+  -> 중앙 런타임 파일 동기화
+  -> 배포 비활성 상태이면 서비스별 pending 요청만 기록
+  -> 활성 상태이면 서비스별 전환 수행
 ```
 
-서비스 저장소의 빌드 Job은 GitHub-hosted runner에서 실행하고, 실제 배포 Job만 `deployment` 저장소 전용 self-hosted runner에서 실행합니다.
+허용하는 릴리스 태그는 `vX.Y.Z`와 `vX.Y.Z-beta.N`입니다. GHCR에는 릴리스 태그와 source SHA 태그를
+함께 만들지만 중앙 Workflow에는 반드시 `image@sha256:<digest>` 형식만 전달합니다.
+
+서비스 저장소의 빌드 Job은 GitHub-hosted runner에서 실행하고, 실제 배포 Job만 `deployment` 저장소
+전용 self-hosted runner에서 실행합니다. 서버가 꺼져 있으면 중앙 runner는 offline이므로 요청은
+runner가 다시 online이 될 때까지 GitHub Actions에서 대기합니다.
 
 ## 저장소 간 통신
 
-서비스 저장소의 기본 `GITHUB_TOKEN`은 다른 저장소의 Workflow를 호출할 수 없습니다. 서비스 구성이 시작될 때 다음 방식으로 연결합니다.
+서비스 저장소의 기본 `GITHUB_TOKEN`은 다른 저장소의 Workflow를 호출할 수 없습니다. 다음 방식으로
+저장소 간 권한을 최소화합니다.
 
-1. `deployment` 저장소에 `workflow_dispatch` 입력을 받는 중앙 배포 Workflow를 둡니다.
-2. 저장소 하나에만 설치되고 Actions 실행 권한만 가진 GitHub App을 만듭니다.
-3. 각 서비스의 빌드 성공 Job이 짧게 유효한 GitHub App installation token을 발급받습니다.
-4. `service`, `image digest`, `source commit`을 입력으로 중앙 Workflow를 호출합니다.
+1. `deployment` 저장소는 `workflow_dispatch`와 네 입력(`service`, `image`, `source_repository`,
+   `source_sha`)을 받습니다.
+2. Actions write 권한을 가진 GitHub App은 `deployment` 저장소에만 설치합니다.
+3. 서비스 Workflow가 짧게 유효한 installation token을 발급받습니다.
+4. 서비스 Workflow는 GHCR digest로 고정한 이미지와 source commit을 중앙 Workflow에 전달합니다.
 
-개인 계정에 종속되는 장기 PAT보다 저장소 범위와 수명을 제한할 수 있는 GitHub App을 기본안으로 사용합니다. GitHub App 구성은 서비스 Workflow를 추가할 때 함께 진행합니다.
+개인 계정에 종속되는 장기 PAT는 사용하지 않습니다. 중앙 Workflow의 `GITHUB_TOKEN`은 별도로 부여한
+GHCR package Actions read 권한으로 private 이미지를 pull합니다.
 
 ## 서비스 저장소 계약
 
@@ -42,25 +51,36 @@ service main merge
 - `SIGTERM` graceful shutdown
 - 서버 주소나 `localhost`에 의존하지 않는 서비스 탐색
 - 애플리케이션 실행과 분리 가능한 DB migration
-- commit SHA 태그와 image digest 출력
+- SemVer 릴리스 태그와 source SHA 태그가 같은 image digest를 가리키도록 발행
 
 서비스 저장소는 Nginx, 외부 포트, 운영 비밀값, Blue/Green 전환, 서버 SSH 정보를 소유하지 않습니다.
 
+## 서비스별 배포 모델
+
+- `weasel-api`와 `analyize-server`는 Blue/Green으로 배포합니다.
+- `web-front`는 컨테이너를 상시 실행하지 않고 `/dist`를 고유 release 디렉터리에 추출한 뒤
+  `current` symlink를 원자적으로 바꿉니다.
+- `weasel-batch`는 실행 이미지만 기록하며 systemd가 자동 또는 수동 one-shot 작업으로 실행합니다.
+- PostgreSQL, 두 Redis와 로컬 SSD 데이터는 애플리케이션 color와 무관하게 한 벌만 공유합니다.
+- 호스트에 설치한 Nginx가 내부 진입점과 color 전환을 소유하며 애플리케이션 이미지에 포함되지 않습니다.
+
 ## Blue/Green 배포 원칙
 
-- `blue`와 `green`은 애플리케이션 스택만 두 벌로 실행합니다.
+- `blue`와 `green`은 API와 검색 애플리케이션만 두 벌로 실행합니다.
 - PostgreSQL과 영속 데이터는 한 벌을 공유합니다.
-- 새 color가 정상 판정을 받기 전에는 Nginx를 전환하지 않습니다.
-- 실패 시 현재 color를 유지하므로 서비스 중단이 없어야 합니다.
-- 전환 성공 직후에도 이전 color를 잠시 보존해 빠른 롤백을 허용합니다.
+- 새 color가 readiness에 성공하기 전에는 Nginx upstream을 전환하지 않습니다.
+- 실패 시 현재 color와 upstream을 유지합니다.
+- 전환 후 이전 color는 다음 배포에서 그 color를 다시 사용할 때까지 남아 롤백 기반이 됩니다.
 - DB migration은 구버전과 신버전이 동시에 사용할 수 있도록 expand/contract 방식으로 작성합니다.
-- 스케줄러와 배치 작업은 두 color에서 동시에 실행되지 않도록 별도 worker 또는 분산 락을 사용합니다.
+- 스케줄러와 배치 작업은 Blue/Green 컨테이너에서 실행하지 않고 별도 one-shot 경로로 분리합니다.
 
 ## 자동배포 안전장치
 
-- 배포 `concurrency`를 하나로 제한해 세 서비스 배포를 직렬화합니다.
-- `latest` 대신 commit SHA 또는 digest를 사용합니다.
-- health check와 smoke test 실패 시 트래픽을 전환하지 않습니다.
-- 운영 비밀값은 Git에 저장하지 않고 서버 로컬 경로에서 읽습니다.
-- self-hosted runner는 외부 pull request에서 실행하지 않습니다.
-- 배포 기록에는 서비스명, source commit, image digest, 이전/신규 color를 남깁니다.
+- Workflow `concurrency`와 서버의 `flock`으로 모든 중앙 배포를 직렬화합니다.
+- `latest`나 가변 태그가 아니라 검증된 image digest만 pull하고 실행합니다.
+- API와 검색서버는 readiness 실패 시 트래픽을 전환하지 않습니다.
+- 프론트는 완성된 release만 공개하고 동일 digest 재실행 시 기존 검증본을 재사용합니다.
+- 배포 비활성 상태의 요청은 서비스별 최신 pending 상태만 기록하며 자동 재생하지 않습니다.
+- 운영 비밀값은 Git에 저장하지 않고 `/etc/catchnexttrading`에서 읽습니다.
+- 실제 배포 Workflow만 self-hosted runner를 사용하며 PR 시크릿 검사는 GitHub-hosted runner에서 실행합니다.
+- 배포 기록에는 서비스명, source commit과 image digest를 남기고 Blue/Green 서비스에는 color도 기록합니다.
