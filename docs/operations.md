@@ -62,9 +62,23 @@ bootstrap은 다음 작업을 수행합니다.
 - Ubuntu 기본 Nginx 공개 사이트 비활성화
 
 `start-infra.sh`는 PostgreSQL+pgvector, 세션 Redis, 검색 Redis와 내부 검색 gateway를 시작합니다.
-이 서비스들은 호스트 포트를 공개하지 않고 `catchnext-internal` Docker 네트워크에서만 접근할 수 있습니다. 새
-PostgreSQL volume의 최초 초기화 때 pgvector extension과 `search_readonly` 계정을 만들고, 이후 기동에서도
-pgvector extension 존재 여부를 다시 확인합니다.
+PostgreSQL은 운영자의 SSH tunnel 접속을 위해 호스트 loopback `127.0.0.1:15432`에만 바인딩합니다.
+Redis와 내부 검색 gateway는 호스트 포트를 공개하지 않고 `catchnext-internal` Docker 네트워크에서만
+접근할 수 있습니다. 새 PostgreSQL volume의 최초 초기화 때 pgvector extension과 `search_readonly`
+계정을 만들고, 이후 기동에서도 pgvector extension 존재 여부를 다시 확인합니다.
+
+### 개발 PC pgAdmin 접속
+
+PostgreSQL의 `15432` 포트는 loopback 전용이므로 공유기 포트포워딩이나 UFW 허용 규칙을 추가하지 않습니다.
+개발 PC의 pgAdmin에서 서버를 등록할 때 다음 값을 사용합니다.
+
+- Connection: host `127.0.0.1`, port `15432`, maintenance database `weasel`
+- SSH Tunnel: tunnel host는 운영 서버의 SSH 주소, tunnel port `22`, username과 identity file은 운영자 SSH 계정
+- Database username/password: `/etc/catchnexttrading/infra.env`의 `POSTGRES_USER`와 `POSTGRES_PASSWORD`
+
+SSH tunnel 인증과 PostgreSQL 인증은 서로 별개입니다. 운영 DB를 단순 조회하는 용도라면 애플리케이션 계정
+대신 별도 읽기 전용 PostgreSQL 계정을 발급합니다. 서버에서 `127.0.0.1:15432` 연결이 되더라도 외부
+클라이언트는 SSH tunnel 없이는 이 포트에 접근할 수 없어야 합니다.
 
 ### 영속 데이터와 재부팅
 
@@ -195,7 +209,8 @@ color를 원자적으로 전환합니다. API 전환 전에 bootstrap을 먼저 
 | 검색 Blue/Green | `127.0.0.1:18000`, `127.0.0.1:18001` | 외부 비공개 |
 | API Blue/Green | `127.0.0.1:18180`, `127.0.0.1:18181` | 외부 비공개 |
 | API 컨테이너의 검색 접근 | `search-gateway:8000` | `catchnext-internal` 전용, 호스트 바인딩 없음 |
-| PostgreSQL·Redis | `catchnext-internal` Docker network | 호스트 포트 없음 |
+| PostgreSQL 관리 접속 | `127.0.0.1:15432` → 컨테이너 `5432` | SSH tunnel 전용, 외부 비공개 |
+| PostgreSQL 애플리케이션 접속·Redis | `catchnext-internal` Docker network | 호스트 포트 없음 |
 
 호스트 Nginx는 Ubuntu systemd 서비스로 실행하며 공개 HTTPS의 `/api`, `/oauth2`, `/login`을 활성 API
 color로 전달하고 나머지 경로는 프론트 정적 파일로 제공합니다. 별도 Nginx 컨테이너인 `search-gateway`는

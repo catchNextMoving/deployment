@@ -87,7 +87,8 @@ GHCR package Actions read 권한으로 private 이미지를 pull합니다.
 - 인증서 발급 후 애플리케이션은 TLS 1.2와 TLS 1.3을 사용하는 TCP 443에서만 제공하고 HTTP는 HTTPS로
   리다이렉트합니다.
 - 대표 주소는 `https://catchnexttrading.com`이며 `www`는 대표 주소로 리다이렉트합니다.
-- 검색서버와 PostgreSQL·Redis는 외부 ingress에 연결하지 않습니다.
+- 검색서버와 PostgreSQL·Redis는 외부 ingress에 연결하지 않습니다. PostgreSQL 관리 포트만 SSH tunnel을
+  위해 호스트 loopback `127.0.0.1:15432`에 바인딩하며 공인 인터페이스에는 공개하지 않습니다.
 
 ## Blue/Green 배포 원칙
 
