@@ -4,7 +4,7 @@
 
 | 식별자 | 이미지 | 운영 방식 |
 |---|---|---|
-| `web-front` | `ghcr.io/catchnextmoving/web-front` | 이미지의 `/dist`를 release 디렉터리로 추출한 뒤 symlink 원자 교체 |
+| `web-front` | `ghcr.io/catchnextmoving/web-front` | `/dist`를 source SHA와 image digest 고유 release로 추출한 뒤 symlink 원자 교체 |
 | `weasel-api` | `ghcr.io/catchnextmoving/weasel-api` | Blue/Green, readiness 성공 후 Nginx 전환 |
 | `analyize-server` | `ghcr.io/catchnextmoving/analyize-server` | Blue/Green, readiness 성공 후 내부 Nginx 전환 |
 | `weasel-batch` | `ghcr.io/catchnextmoving/weasel-batch` | 상시 실행하지 않고 systemd에서 one-shot 실행 |
@@ -15,15 +15,32 @@ PostgreSQL 18 + pgvector와 Redis 8.2 Extended 계열은 애플리케이션 colo
 
 ## 서버 경로
 
+- `/home/cnt-auto-deploy`: self-hosted runner 서비스 계정 홈
+- `/opt/catchnexttrading/actions-runner`: GitHub Actions runner 설치 경로
 - `/etc/catchnexttrading/infra.env`: DB와 Redis 운영 비밀값
 - `/etc/catchnexttrading/weasel.env`: API와 Batch 운영 환경
 - `/etc/catchnexttrading/analyize.env`: 검색서버 운영 환경
 - `/opt/catchnexttrading/runtime`: 중앙 Compose와 배포 스크립트
 - `/opt/catchnexttrading/state`: 활성 color, 이미지 digest, pending 요청
-- `/opt/catchnexttrading/frontend`: 프론트 정적 release
-- `/opt/catchnexttrading/data`: 첨부파일과 배치 임시 데이터
+- `/opt/catchnexttrading/frontend`: 프론트 정적 release와 `current` symlink
+- `/opt/catchnexttrading/data/attachments/chat`: 채팅 이미지 로컬 SSD 저장 경로
+- `/opt/catchnexttrading/data/attachments/community`: 커뮤니티 이미지 로컬 SSD 저장 경로
+- `/opt/catchnexttrading/data/binance`: Binance 배치 로컬 SSD 저장 경로
 
 환경파일은 Git에 커밋하지 않습니다.
+
+## 0. self-hosted runner
+
+운영자 계정에서 GitHub CLI 로그인을 마친 뒤 runner를 설치합니다.
+
+```bash
+sudo bash /home/wcwdfu/deployment/scripts/install-actions-runner.sh
+```
+
+이 스크립트는 `cnt-auto-deploy` 시스템 계정을 만들고 `catchNextMoving/deployment` 저장소 전용
+runner를 `wcwdfu-server-deploy-01` 이름과 `canect-onprem`, `deployment` label로 등록합니다. runner는
+systemd 서비스로 시작되지만 물리 서버가 꺼져 있으면 GitHub에서 offline으로 표시되고 중앙 배포 Job은
+서버가 다시 켜질 때까지 대기합니다.
 
 ## 1. 서버 bootstrap과 공용 인프라
 
@@ -43,7 +60,20 @@ bootstrap은 다음 작업을 수행합니다.
 - Ubuntu 기본 Nginx 공개 사이트 비활성화
 
 `start-infra.sh`는 PostgreSQL+pgvector, 세션 Redis, 검색 Redis만 시작합니다. 데이터베이스와 Redis는
-호스트 포트를 공개하지 않고 `catchnext-internal` Docker 네트워크에서만 접근할 수 있습니다.
+호스트 포트를 공개하지 않고 `catchnext-internal` Docker 네트워크에서만 접근할 수 있습니다. 새
+PostgreSQL volume의 최초 초기화 때 pgvector extension과 `search_readonly` 계정을 만들고, 이후 기동에서도
+pgvector extension 존재 여부를 다시 확인합니다.
+
+### 영속 데이터와 재부팅
+
+- PostgreSQL과 두 Redis는 Docker named volume에 저장되고 `restart: unless-stopped`로 구성됩니다.
+- 채팅·커뮤니티 이미지와 Binance 파일은 object storage 없이 `/opt/catchnexttrading/data` 아래 로컬 SSD에
+  저장됩니다. 애플리케이션 컨테이너 UID/GID `10001:10001`만 쓰도록 bootstrap에서 권한을 설정합니다.
+- 프론트 release와 `current` symlink도 `/opt/catchnexttrading/frontend`에 남습니다.
+- runner와 Nginx는 systemd 서비스이고, 중앙 배포 활성화 후 수동 batch queue timer도 재부팅 시 다시
+  시작됩니다. 서버 기동 후 Docker, runner, Nginx 상태를 운영 점검으로 확인합니다.
+- 현재 PostgreSQL과 로컬 파일의 자동 백업은 구성하지 않았습니다. 디스크 고갈과 장치 장애는 별도
+  모니터링·백업 정책을 결정하기 전까지 운영 위험으로 남습니다.
 
 ## 2. 애플리케이션 비밀값
 
@@ -56,67 +86,114 @@ bootstrap은 다음 작업을 수행합니다.
 
 검색이 OpenAI를 사용하도록 정책을 바꿀 때만 `/etc/catchnexttrading/analyize.env`의
 `OPENAI_API_KEY`와 backend 선택값을 바꿉니다. 현재 local OCR + heuristic 구성에서는 키가 없어도 됩니다.
+운영 `.env`, 토큰과 개인키는 Git에 커밋하지 않습니다.
 
-## 3. GitHub App 연결
+## 3. GitHub App과 GHCR 연결
 
-GitHub App은 `deployment` 저장소에만 설치하고 Actions 권한을 write로 둡니다. App ID와 private key는
-각 소스 저장소에 다음 이름으로 등록합니다.
+GitHub App은 `deployment` 저장소에만 설치하고 Actions 권한을 write로 둡니다. 현재 서비스 Workflow가
+참조하는 Actions variable 이름은 저장소별로 다르므로 다음 이름을 그대로 사용합니다.
 
-- Actions variable: `CNT_DEPLOY_APP_ID`
-- Actions secret: `CNT_DEPLOY_APP_PRIVATE_KEY`
+| 소스 저장소 | Actions variable | Actions secret |
+|---|---|---|
+| `catchNextMoving/main-server` | `CNT_DEPLOY_CLIENT_ID` | `CNT_DEPLOY_APP_PRIVATE_KEY` |
+| `catchNextMoving/analyize-server` | `CNT_DEPLOY_CLIENT_ID` | `CNT_DEPLOY_APP_PRIVATE_KEY` |
+| `catchNextMoving/web-front` | `CNT_DEPLOY_APP_CLIENT_ID` | `CNT_DEPLOY_APP_PRIVATE_KEY` |
 
-조직 무료 플랜의 private 저장소에서는 이 값을 각 저장소에 등록합니다.
-
-대상 저장소:
-
-- `catchNextMoving/web-front`
-- `catchNextMoving/main-server`
-- `catchNextMoving/analyize-server`
+GitHub App token 발급은 `actions/create-github-app-token@v3`의 `client-id` 입력을 사용합니다. 기존
+`app-id` 입력은 deprecated이므로 새 Workflow나 수정에서 다시 사용하지 않습니다. 위 variable 이름은
+각 서비스의 `develop` Workflow에 반영된 현재 전환 규격이며 다음 릴리스 PR에 포함되어 `main`으로 이동합니다.
 
 각 GHCR package가 최초 생성된 뒤 package 설정의 Actions access에서
-`catchNextMoving/deployment` 저장소에 read 권한을 부여합니다. 중앙 Workflow의 `GITHUB_TOKEN`은 이
-권한으로 private 이미지를 pull합니다.
+`catchNextMoving/deployment` 저장소에 read 권한을 부여합니다.
 
-## 4. 중앙 자동배포 활성화
+- `ghcr.io/catchnextmoving/weasel-api`
+- `ghcr.io/catchnextmoving/weasel-batch`
+- `ghcr.io/catchnextmoving/analyize-server`
+- `ghcr.io/catchnextmoving/web-front`
+
+중앙 Workflow의 `GITHUB_TOKEN`은 이 package 권한으로 private 이미지를 pull합니다. 개인 PAT는 사용하지
+않습니다.
+
+## 4. 운영 릴리스 트리거
+
+세 서비스 저장소는 `main` push 즉시 배포하지 않습니다. `develop → main` 릴리스 PR 제목을 다음 중
+하나로 작성하고, PR 검사 통과 후 사용자가 **Create a merge commit** 방식으로 병합합니다.
+
+- `release: vX.Y.Z`
+- `release: vX.Y.Z-beta.N`
+
+병합된 main commit에 annotated tag를 만들고 linux/amd64 이미지를 GHCR에 릴리스 태그와 source SHA
+태그로 발행합니다. 중앙에는 SemVer 문자열이나 가변 태그를 전달하지 않고 다음 네 값만 전달합니다.
+
+- `service`
+- `image` (`ghcr.io/...@sha256:<digest>`)
+- `source_repository`
+- `source_sha` (태그가 가리키는 main merge commit의 40자리 SHA)
+
+## 5. 중앙 자동배포 활성화
 
 ```bash
 sudo bash /home/wcwdfu/deployment/scripts/enable-deployment.sh
 ```
 
-스크립트는 남아 있는 `change-me` 값을 거부하고, 공용 인프라 health를 확인한 뒤
+스크립트는 남아 있는 `change-me` 값을 거부하고 공용 인프라 health를 확인한 뒤
 `/opt/catchnexttrading/state/deployment-enabled` marker를 만듭니다. marker가 없을 때 들어온 중앙 배포
-요청은 실제 컨테이너를 변경하지 않고 서비스별 최신 요청만 pending 상태로 기록합니다. 활성화 후 해당
-Workflow를 다시 실행하면 됩니다.
+요청은 실제 컨테이너를 변경하지 않고 서비스별 최신 요청만 `state/pending`에 기록합니다.
 
-## 5. 배포 동작
+pending 요청은 활성화 후 자동 실행되지 않습니다. GHCR package read 권한과 운영 비밀값을 준비하고
+활성화한 다음 해당 중앙 Workflow를 다시 실행해야 합니다.
 
-중앙 Workflow는 네 입력을 받습니다.
+## 6. 중앙 배포 동작
 
-- `service`
-- `image` (반드시 `@sha256:...` digest)
-- `source_repository`
-- `source_sha`
+스크립트는 서비스별 허용 소스 저장소와 이미지 이름을 검증하고 전체 배포 lock을 잡습니다.
 
-스크립트가 서비스별 허용 저장소와 이미지 이름을 대조하고 전체 배포 lock을 잡습니다.
-
-API와 검색서버는 비활성 color를 새 digest로 기동하고 readiness를 최대 2분 확인합니다. 성공해야 Nginx
-upstream을 원자적으로 바꾸고 reload합니다. 실패하면 기존 upstream을 유지합니다. 직전 color는 계속
-실행되므로 다음 배포 전까지 빠른 롤백 기반으로 남습니다.
+API와 검색서버는 비활성 color를 새 digest로 기동합니다. readiness는 최대 60회 시도하며 각 요청의
+timeout은 3초, 시도 간 대기는 2초입니다. 성공해야 Nginx upstream을 원자적으로 바꾸고 reload합니다.
+readiness 실패 시 target color를 내리고 기존 upstream을 유지합니다. Nginx reload 실패 시에도 이전
+upstream을 복구합니다. 정상 전환된 직전 color는 다음 배포까지 남습니다.
 
 프론트는 실행 컨테이너로 서비스하지 않습니다. 이미지의 `/dist`를
 `releases/<source_sha>-<image_digest>` 고유 경로에 추출하고 `index.html`을 확인한 뒤
 `frontend/current` symlink만 원자적으로 바꿉니다. 동일 digest를 다시 배포하면 검증된 release를
-재사용하며 현재 서비스 중인 release 디렉터리는 배포 과정에서 삭제하지 않습니다.
+재사용하며 현재 서비스 중인 release 디렉터리는 배포 과정에서 삭제하지 않습니다. release 자동 정리는
+아직 없으므로 현재 target을 확인하지 않은 수동 삭제는 금지합니다.
 
-Batch 이미지는 활성 digest만 기록합니다. 어드민 API가 DB에 저장한 `QUEUED` 수동 요청은 30초 간격
-systemd timer가 찾아 숫자 request ID만 one-shot 컨테이너에 전달합니다.
+Batch 배포는 활성 digest만 기록합니다. 어드민 API가 DB에 저장한 `QUEUED` 수동 요청은 30초 간격
+systemd timer가 숫자 request ID를 찾아 one-shot 컨테이너에 전달합니다.
 
-## 아직 활성화하지 않는 항목
+## 7. 내부 포트와 Nginx
 
-- 외부 80/443 공개
-- 도메인과 TLS 인증서
+| 용도 | 호스트 바인딩 | 공개 여부 |
+|---|---|---|
+| 프론트와 API 내부 진입점 | `127.0.0.1:18080` | 외부 비공개 |
+| 검색 Blue/Green | `127.0.0.1:18000`, `127.0.0.1:18001` | 외부 비공개 |
+| API Blue/Green | `127.0.0.1:18180`, `127.0.0.1:18181` | 외부 비공개 |
+| API 컨테이너의 검색 접근 | `172.17.0.1:19000` | Docker host gateway 전용 |
+| PostgreSQL·Redis | `catchnext-internal` Docker network | 호스트 포트 없음 |
+
+Nginx는 Docker 컨테이너가 아니라 Ubuntu 호스트의 systemd 서비스로 운영합니다. `/api`, `/oauth2`,
+`/login`은 활성 API color로 전달하고 나머지 경로는 프론트 정적 파일을 제공합니다. 검색서버는 외부에
+직접 공개하지 않습니다.
+
+## 8. 아직 활성화하지 않는 항목
+
+- 외부 TCP 80/443과 공유기 포트포워딩
+- 가비아 DNS를 온프레미스 공인 IP로 전환
+- Let’s Encrypt TLS 인증서
 - 자동 일일 Binance batch timer
-- PostgreSQL 자동 백업
+- PostgreSQL과 로컬 SSD 파일 자동 백업
+
+목표 공개 주소는 `https://catchnexttrading.com`이며 `www.catchnexttrading.com`은 대표 주소로
+리다이렉트할 예정입니다. DNS를 바꾸기 전에 내부 배포와 health, 공유기 WAN 공인 IP, TCP 80/443
+포트포워딩을 확인해야 합니다. 검색서버, PostgreSQL과 Redis 포트는 외부에 공개하지 않습니다.
 
 자동 일일 배치 시간은 별도 결정 후 `catchnext-batch-daily.timer`의 `OnCalendar`를 확정하고
-`systemctl enable --now catchnext-batch-daily.timer`로 활성화합니다.
+`systemctl enable --now catchnext-batch-daily.timer`로 활성화합니다. 저장소의 현재 `03:00 Asia/Seoul`
+값은 확정 전 제안값일 뿐입니다.
+
+## 9. 인프라 버전 업그레이드 스크립트
+
+`upgrade-infra-versions.sh`는 PostgreSQL 16과 Redis 7.4의 **빈 데이터**를 PostgreSQL 18과 Redis
+8.2로 교체하기 위해 만든 일회성 안전 스크립트입니다. 사용자 테이블이나 Redis key가 있으면 중단하며,
+성공 후에도 이전 volume은 명시적인 운영자 정리 전까지 rollback 용도로 보존합니다. 현재 기본 Compose는
+`pgvector/pgvector:pg18`, `redis:8.2-alpine`과 별도의 18/8.2 volume 이름을 사용합니다.

@@ -12,19 +12,24 @@ CatchNextTrading 온프레미스 서버의 중앙 배포 저장소입니다.
 - `weasel-batch` one-shot 실행과 수동 요청 큐 처리
 - GitHub Actions self-hosted runner 기반 중앙 배포
 
-서비스 소스 저장소를 운영 서버에 clone할 필요는 없습니다. 각 서비스는 GHCR 이미지를 만들고 이 저장소의
-`deploy-service.yml`을 호출하며, 서버는 digest로 고정된 이미지만 받아 배포합니다.
+서비스 소스 저장소를 운영 서버에 clone할 필요는 없습니다. 각 서비스의 릴리스 Workflow가 annotated
+SemVer 태그와 linux/amd64 GHCR 이미지를 만들고 이 저장소의 `deploy-service.yml`을 호출합니다. 서버는
+전달받은 digest로 고정된 이미지만 배포합니다.
 
 ## 서버 초기 구성
 
+Ubuntu와 Docker 설치, 배포 저장소 clone, 운영자 계정의 `gh auth login`을 마친 뒤 다음 순서로 실행합니다.
+
 ```bash
+sudo bash /home/wcwdfu/deployment/scripts/install-actions-runner.sh
 sudo bash /home/wcwdfu/deployment/scripts/bootstrap-runtime.sh
 sudo bash /home/wcwdfu/deployment/scripts/start-infra.sh
 ```
 
-첫 명령은 Nginx와 런타임 디렉터리, systemd 단위, 로컬 환경파일을 설치합니다. PostgreSQL과 두 Redis의
-비밀번호는 무작위로 생성되어 `/etc/catchnexttrading`에만 저장됩니다. 두 번째 명령은 공용 인프라만
-시작합니다.
+첫 명령은 `cnt-auto-deploy` 전용 계정과 GitHub Actions self-hosted runner systemd 서비스를
+구성합니다. 두 번째 명령은 호스트 Nginx, 런타임 디렉터리, batch systemd 단위와 로컬 환경파일을
+설치합니다. PostgreSQL과 두 Redis의 비밀번호는 무작위로 생성되어 `/etc/catchnexttrading`에만
+저장됩니다. 세 번째 명령은 Docker Compose 기반 공용 인프라만 시작합니다.
 
 외부 서비스 키를 입력한 뒤 전체 자동배포를 활성화합니다.
 
@@ -34,8 +39,13 @@ sudoedit /etc/catchnexttrading/analyize.env
 sudo bash /home/wcwdfu/deployment/scripts/enable-deployment.sh
 ```
 
-Nginx는 도메인·TLS·방화벽 정책을 결정하기 전까지 `127.0.0.1:18080`에만 열립니다. 자동 일일 배치
-timer도 실행 시각을 확정하기 전까지 활성화하지 않습니다.
+활성화 전 중앙 요청은 실제 배포하지 않고 서비스별 최신 pending 요청만 기록합니다. 활성화 후에는
+해당 중앙 Workflow를 다시 실행해야 하며 pending 요청은 자동 재생되지 않습니다.
+
+현재 공개 서비스 진입점은 `127.0.0.1:18080`으로 제한되어 있습니다. Docker 컨테이너가 검색서버에
+접근하는 `172.17.0.1:19000`도 호스트 내부 전용입니다. 목표 도메인은
+`https://catchnexttrading.com`이지만 외부 80/443, DNS와 TLS는 아직 구성하지 않습니다. 자동 일일
+배치 timer도 실행 시각을 확정하기 전까지 활성화하지 않습니다.
 
 자세한 연결 순서와 운영 방법은 [운영 준비 절차](docs/operations.md), 설계 원칙은
 [배포 아키텍처](docs/deployment-architecture.md)를 참고합니다.
