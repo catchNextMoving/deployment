@@ -42,10 +42,11 @@ sudo bash /home/wcwdfu/deployment/scripts/enable-deployment.sh
 활성화 전 중앙 요청은 실제 배포하지 않고 서비스별 최신 pending 요청만 기록합니다. 활성화 후에는
 해당 중앙 Workflow를 다시 실행해야 하며 pending 요청은 자동 재생되지 않습니다.
 
-현재 공개 서비스 진입점은 `127.0.0.1:18080`으로 제한되어 있습니다. Docker 컨테이너가 검색서버에
-접근하는 `172.17.0.1:19000`도 호스트 내부 전용입니다. 목표 도메인은
-`https://catchnexttrading.com`이지만 외부 80/443, DNS와 TLS는 아직 구성하지 않습니다. 자동 일일
-배치 timer도 실행 시각을 확정하기 전까지 활성화하지 않습니다.
+애플리케이션 진입점은 `127.0.0.1:18080`으로 제한되어 있습니다. Docker 컨테이너가 검색서버에 접근하는
+`172.17.0.1:19000`도 호스트 내부 전용입니다. 외부 TCP 80은 Let’s Encrypt ACME challenge와
+`/deployment-health`만 응답하고, 그 외 요청에는 503을 반환합니다. 목표 도메인은
+`https://catchnexttrading.com`이며 인증서 발급 전까지 애플리케이션 트래픽을 외부에 제공하지 않습니다.
+자동 일일 배치 timer도 실행 시각을 확정하기 전까지 활성화하지 않습니다.
 
 자세한 연결 순서와 운영 방법은 [운영 준비 절차](docs/operations.md), 설계 원칙은
 [배포 아키텍처](docs/deployment-architecture.md)를 참고합니다.

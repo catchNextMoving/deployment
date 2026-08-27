@@ -65,6 +65,16 @@ GHCR package Actions read 권한으로 private 이미지를 pull합니다.
 - PostgreSQL, 두 Redis와 로컬 SSD 데이터는 애플리케이션 color와 무관하게 한 벌만 공유합니다.
 - 호스트에 설치한 Nginx가 내부 진입점과 color 전환을 소유하며 애플리케이션 이미지에 포함되지 않습니다.
 
+## 외부 ingress 단계
+
+- 인증서 발급 전 TCP 80은 `catchnexttrading.com`과 `www.catchnexttrading.com`의 ACME challenge 및
+  `/deployment-health`만 응답합니다.
+- 인증서가 없는 동안 일반 HTTP 요청은 503으로 차단하고 로그인, API와 프론트를 평문으로 제공하지 않습니다.
+- 알 수 없는 Host 요청은 기본 server에서 연결을 종료합니다.
+- 인증서 발급 후 애플리케이션은 TCP 443에서만 제공하고 HTTP는 HTTPS로 리다이렉트합니다.
+- 대표 주소는 `https://catchnexttrading.com`이며 `www`는 대표 주소로 리다이렉트합니다.
+- 검색서버와 PostgreSQL·Redis는 외부 ingress에 연결하지 않습니다.
+
 ## Blue/Green 배포 원칙
 
 - `blue`와 `green`은 API와 검색 애플리케이션만 두 벌로 실행합니다.

@@ -92,6 +92,7 @@ chown "${RUNNER_USER}:${RUNNER_USER}" "${RUNTIME_ROOT}/state/nginx/"*.conf
 chmod 0640 "${RUNTIME_ROOT}/state/nginx/"*.conf
 
 install -o root -g root -m 0644 "${REPOSITORY_ROOT}/nginx/catchnexttrading.conf" /etc/nginx/conf.d/catchnexttrading.conf
+install -d -o root -g root -m 0755 /var/lib/letsencrypt/.well-known/acme-challenge
 install -d -o root -g root -m 0755 /etc/systemd/system/nginx.service.d
 install -o root -g root -m 0644 "${REPOSITORY_ROOT}/systemd/nginx-docker-ordering.conf" \
   /etc/systemd/system/nginx.service.d/catchnext-docker-ordering.conf
