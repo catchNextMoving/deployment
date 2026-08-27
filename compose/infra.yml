@@ -69,6 +69,22 @@ services:
         aliases:
           - search-redis
 
+  search-gateway:
+    image: ${SEARCH_GATEWAY_IMAGE:-nginx:stable-alpine@sha256:97d490c12ba55b4946b01546d1c3ed324e8d41ab1c9fcb2a616aa470620e5b46}
+    container_name: catchnext-search-gateway
+    restart: unless-stopped
+    volumes:
+      - /opt/catchnexttrading/state/search-gateway:/etc/nginx/conf.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --output-document=- http://127.0.0.1:8000/gateway-health | grep -q '^ok$'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      internal:
+        aliases:
+          - search-gateway
+
 volumes:
   postgres-data:
     name: catchnext-postgres18-data
