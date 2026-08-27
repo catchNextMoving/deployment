@@ -56,6 +56,7 @@ bootstrap은 다음 작업을 수행합니다.
 - PostgreSQL·Redis 비밀번호 자동 생성
 - 검색용 PostgreSQL 읽기 전용 계정 초기화 스크립트 설치
 - Nginx와 batch systemd 단위 설치
+- Nginx가 Docker보다 먼저 시작되지 않도록 systemd 시작 순서 설정
 - runner에 Nginx 설정검사와 reload만 허용하는 sudoers 설치
 - Ubuntu 기본 Nginx 공개 사이트 비활성화
 
@@ -70,8 +71,9 @@ pgvector extension 존재 여부를 다시 확인합니다.
 - 채팅·커뮤니티 이미지와 Binance 파일은 object storage 없이 `/opt/catchnexttrading/data` 아래 로컬 SSD에
   저장됩니다. 애플리케이션 컨테이너 UID/GID `10001:10001`만 쓰도록 bootstrap에서 권한을 설정합니다.
 - 프론트 release와 `current` symlink도 `/opt/catchnexttrading/frontend`에 남습니다.
-- runner와 Nginx는 systemd 서비스이고, 중앙 배포 활성화 후 수동 batch queue timer도 재부팅 시 다시
-  시작됩니다. 서버 기동 후 Docker, runner, Nginx 상태를 운영 점검으로 확인합니다.
+- runner와 Nginx는 systemd 서비스이고, Nginx는 Docker가 active가 된 뒤 시작됩니다. 중앙 배포 활성화
+  후 수동 batch queue timer도 재부팅 시 다시 시작됩니다. 서버 기동 후 Docker, runner, Nginx 상태를
+  운영 점검으로 확인합니다.
 - 현재 PostgreSQL과 로컬 파일의 자동 백업은 구성하지 않았습니다. 디스크 고갈과 장치 장애는 별도
   모니터링·백업 정책을 결정하기 전까지 운영 위험으로 남습니다.
 
