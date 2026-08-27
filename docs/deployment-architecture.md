@@ -67,11 +67,14 @@ GHCR package Actions read 권한으로 private 이미지를 pull합니다.
 
 ## 외부 ingress 단계
 
+- bootstrap은 Let’s Encrypt 인증서 파일 유무에 따라 HTTP 발급 준비 설정과 완성된 TLS 설정 중 하나를
+  선택합니다.
 - 인증서 발급 전 TCP 80은 `catchnexttrading.com`과 `www.catchnexttrading.com`의 ACME challenge 및
   `/deployment-health`만 응답합니다.
 - 인증서가 없는 동안 일반 HTTP 요청은 503으로 차단하고 로그인, API와 프론트를 평문으로 제공하지 않습니다.
 - 알 수 없는 Host 요청은 기본 server에서 연결을 종료합니다.
-- 인증서 발급 후 애플리케이션은 TCP 443에서만 제공하고 HTTP는 HTTPS로 리다이렉트합니다.
+- 인증서 발급 후 애플리케이션은 TLS 1.2와 TLS 1.3을 사용하는 TCP 443에서만 제공하고 HTTP는 HTTPS로
+  리다이렉트합니다.
 - 대표 주소는 `https://catchnexttrading.com`이며 `www`는 대표 주소로 리다이렉트합니다.
 - 검색서버와 PostgreSQL·Redis는 외부 ingress에 연결하지 않습니다.
 
