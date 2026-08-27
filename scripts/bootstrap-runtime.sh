@@ -6,6 +6,8 @@ readonly REPOSITORY_ROOT
 readonly RUNNER_USER="cnt-auto-deploy"
 readonly RUNTIME_ROOT="/opt/catchnexttrading"
 readonly CONFIG_ROOT="/etc/catchnexttrading"
+readonly TLS_CERTIFICATE="/etc/letsencrypt/live/catchnexttrading.com/fullchain.pem"
+readonly TLS_PRIVATE_KEY="/etc/letsencrypt/live/catchnexttrading.com/privkey.pem"
 
 if [[ ${EUID} -ne 0 ]]; then
   echo "Run with sudo: sudo bash $0" >&2
@@ -91,8 +93,15 @@ fi
 chown "${RUNNER_USER}:${RUNNER_USER}" "${RUNTIME_ROOT}/state/nginx/"*.conf
 chmod 0640 "${RUNTIME_ROOT}/state/nginx/"*.conf
 
-install -o root -g root -m 0644 "${REPOSITORY_ROOT}/nginx/catchnexttrading.conf" /etc/nginx/conf.d/catchnexttrading.conf
 install -d -o root -g root -m 0755 /var/lib/letsencrypt/.well-known/acme-challenge
+install -d -o root -g root -m 0755 /etc/letsencrypt/renewal-hooks/deploy
+install -o root -g root -m 0755 "${REPOSITORY_ROOT}/scripts/certbot-deploy-hook.sh" \
+  /etc/letsencrypt/renewal-hooks/deploy/catchnexttrading-reload-nginx
+nginx_config="${REPOSITORY_ROOT}/nginx/catchnexttrading.conf"
+if [[ -s "${TLS_CERTIFICATE}" && -s "${TLS_PRIVATE_KEY}" ]]; then
+  nginx_config="${REPOSITORY_ROOT}/nginx/catchnexttrading-tls.conf"
+fi
+install -o root -g root -m 0644 "${nginx_config}" /etc/nginx/conf.d/catchnexttrading.conf
 install -d -o root -g root -m 0755 /etc/systemd/system/nginx.service.d
 install -o root -g root -m 0644 "${REPOSITORY_ROOT}/systemd/nginx-docker-ordering.conf" \
   /etc/systemd/system/nginx.service.d/catchnext-docker-ordering.conf
@@ -123,6 +132,14 @@ systemctl reload nginx
 
 echo
 echo "Runtime bootstrap completed."
-echo "Internal PostgreSQL and Redis passwords were generated under ${CONFIG_ROOT}."
-echo "Run start-infra.sh to start PostgreSQL and both Redis instances."
-echo "Deployment remains disabled until external application secrets are filled and enable-deployment.sh succeeds."
+echo "Runtime configuration is stored under ${CONFIG_ROOT}."
+if [[ "${nginx_config}" == *-tls.conf ]]; then
+  echo "Public HTTPS configuration is active."
+else
+  echo "HTTP certificate bootstrap configuration is active."
+fi
+if [[ -e "${RUNTIME_ROOT}/state/deployment-enabled" ]]; then
+  echo "Central deployment is enabled."
+else
+  echo "Central deployment is disabled until enable-deployment.sh succeeds."
+fi
