@@ -79,34 +79,51 @@ reload_nginx() {
 }
 
 deploy_frontend() {
-  local release="${FRONTEND_ROOT}/releases/${source_sha}"
-  local staging="${FRONTEND_ROOT}/releases/.${source_sha}.staging"
-  local container_id old_target=""
+  local image_digest="${image##*@sha256:}"
+  local release_id="${source_sha}-${image_digest}"
+  local release="${FRONTEND_ROOT}/releases/${release_id}"
+  local staging=""
+  local container_id="" old_target=""
+
+  cleanup_frontend_staging() {
+    if [[ -n "${container_id}" ]]; then
+      docker rm --force "${container_id}" >/dev/null 2>&1 || true
+    fi
+    if [[ -n "${staging}" && -d "${staging}" ]]; then
+      rm -rf -- "${staging}"
+    fi
+  }
+  trap cleanup_frontend_staging RETURN
 
   if [[ -L "${FRONTEND_ROOT}/current" ]]; then
     old_target="$(readlink "${FRONTEND_ROOT}/current")"
   fi
 
-  rm -rf -- "${staging}"
-  install -d -m 0750 "${staging}"
-  container_id="$(docker create "${image}")"
-  cleanup_container() {
-    docker rm --force "${container_id}" >/dev/null 2>&1 || true
-  }
-  trap cleanup_container RETURN
-  docker cp "${container_id}:/dist/." "${staging}/"
-  cleanup_container
-  trap - RETURN
+  if [[ -e "${release}" ]]; then
+    [[ -d "${release}" && ! -L "${release}" && -s "${release}/index.html" ]] || {
+      echo "Existing frontend release is invalid; refusing to replace it: ${release}" >&2
+      return 1
+    }
+    echo "Reusing verified frontend release: ${release_id}"
+  else
+    staging="$(mktemp -d "${FRONTEND_ROOT}/releases/.${release_id}.staging.XXXXXX")"
+    chmod 0750 "${staging}"
+    container_id="$(docker create "${image}")"
+    docker cp "${container_id}:/dist/." "${staging}/"
+    docker rm --force "${container_id}" >/dev/null
+    container_id=""
 
-  [[ -s "${staging}/index.html" ]] || {
-    echo "Frontend artifact does not contain /dist/index.html" >&2
-    rm -rf -- "${staging}"
-    exit 1
-  }
+    [[ -s "${staging}/index.html" ]] || {
+      echo "Frontend artifact does not contain /dist/index.html" >&2
+      return 1
+    }
 
-  rm -rf -- "${release}"
-  mv -- "${staging}" "${release}"
-  ln -s "releases/${source_sha}" "${FRONTEND_ROOT}/current.next"
+    mv -T -- "${staging}" "${release}"
+    staging=""
+  fi
+
+  rm -f -- "${FRONTEND_ROOT}/current.next"
+  ln -s "releases/${release_id}" "${FRONTEND_ROOT}/current.next"
   mv -Tf -- "${FRONTEND_ROOT}/current.next" "${FRONTEND_ROOT}/current"
 
   if ! reload_nginx; then
@@ -119,6 +136,7 @@ deploy_frontend() {
   fi
 
   record_state "${STATE_ROOT}/web-front.env"
+  trap - RETURN
 }
 
 deploy_blue_green() {

@@ -103,8 +103,10 @@ API와 검색서버는 비활성 color를 새 digest로 기동하고 readiness�
 upstream을 원자적으로 바꾸고 reload합니다. 실패하면 기존 upstream을 유지합니다. 직전 color는 계속
 실행되므로 다음 배포 전까지 빠른 롤백 기반으로 남습니다.
 
-프론트는 실행 컨테이너로 서비스하지 않습니다. 이미지의 `/dist`를 추출하고 `index.html`을 확인한 뒤
-`frontend/current` symlink만 원자적으로 바꿉니다.
+프론트는 실행 컨테이너로 서비스하지 않습니다. 이미지의 `/dist`를
+`releases/<source_sha>-<image_digest>` 고유 경로에 추출하고 `index.html`을 확인한 뒤
+`frontend/current` symlink만 원자적으로 바꿉니다. 동일 digest를 다시 배포하면 검증된 release를
+재사용하며 현재 서비스 중인 release 디렉터리는 배포 과정에서 삭제하지 않습니다.
 
 Batch 이미지는 활성 digest만 기록합니다. 어드민 API가 DB에 저장한 `QUEUED` 수동 요청은 30초 간격
 systemd timer가 찾아 숫자 request ID만 one-shot 컨테이너에 전달합니다.
