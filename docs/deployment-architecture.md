@@ -109,12 +109,17 @@ systemd socket은 `Accept=yes`로 연결마다 짧은 handler service를 시작�
 
 ## Blue/Green 배포 원칙
 
-- `blue`와 `green`은 API와 검색 애플리케이션만 두 벌로 실행합니다.
+- `blue`와 `green`은 API와 검색 애플리케이션의 배포·관찰 구간에만 함께 실행합니다.
 - PostgreSQL과 영속 데이터는 한 벌을 공유합니다.
 - API 새 color는 자체 readiness와 컨테이너 내부의 검색 gateway readiness가 모두 성공한 뒤 호스트 Nginx upstream을 전환합니다.
 - 검색서버 새 color는 자체 readiness 성공 뒤 내부 gateway upstream을 전환하고 gateway 경유 readiness를 다시 확인합니다.
 - 실패 시 현재 color와 해당 upstream을 유지합니다.
-- 전환 후 이전 color는 다음 배포에서 그 color를 다시 사용할 때까지 남아 롤백 기반이 됩니다.
+- 전환 후 15분 동안 10초 간격으로 새 color를 관찰합니다. 세 번 연속 readiness가 실패하면 실행 중인 이전
+  color로 upstream을 자동 복구하고 실패한 새 color를 내립니다.
+- 관찰을 통과하면 이전 color에 graceful stop을 수행합니다. 컨테이너와 image digest는 삭제하지 않아 다음
+  배포가 해당 color를 교체할 때까지 재기동 롤백에 사용할 수 있습니다.
+- 관찰 종료 뒤 장애는 중앙 `Roll back production service` Workflow가 중지된 이전 color를 재기동하고
+  readiness 확인 뒤 upstream을 되돌립니다. 롤백으로 교체된 color는 다시 중지합니다.
 - DB migration은 구버전과 신버전이 동시에 사용할 수 있도록 expand/contract 방식으로 작성합니다.
 - 스케줄러와 배치 작업은 Blue/Green 컨테이너에서 실행하지 않고 별도 one-shot 경로로 분리합니다.
 
@@ -123,6 +128,8 @@ systemd socket은 `Accept=yes`로 연결마다 짧은 handler service를 시작�
 - Workflow `concurrency`와 서버의 `flock`으로 모든 중앙 배포를 직렬화합니다.
 - `latest`나 가변 태그가 아니라 검증된 image digest만 pull하고 실행합니다.
 - API와 검색서버는 자체 readiness 실패 시 트래픽을 전환하지 않습니다.
+- 전환 뒤 관찰 구간의 연속 readiness 실패는 이전 color로 자동 rollback하며, 관찰 성공 뒤에만 이전
+  컨테이너를 중지합니다.
 - API는 새 컨테이너에서 내부 검색 gateway 연결을 확인하지 못하면 공개 upstream을 전환하지 않습니다.
 - 내부 검색 gateway는 새 검색 color 연결을 확인하지 못하면 이전 설정으로 rollback합니다.
 - 프론트는 완성된 release만 공개하고 동일 digest 재실행 시 기존 검증본을 재사용합니다.
