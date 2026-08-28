@@ -75,6 +75,7 @@ if [[ ! -e "${CONFIG_ROOT}/weasel.env" ]]; then
   install -o root -g "${RUNNER_USER}" -m 0640 "${temporary}" "${CONFIG_ROOT}/weasel.env"
   rm -f -- "${temporary}"
 fi
+bash "${REPOSITORY_ROOT}/scripts/configure-manual-batch-launcher-env.sh"
 
 if [[ ! -e "${CONFIG_ROOT}/analyize.env" ]]; then
   temporary="$(mktemp)"
@@ -117,8 +118,8 @@ fi
 
 units=(
   catchnext-batch-manual@.service
-  catchnext-batch-queue.service
-  catchnext-batch-queue.timer
+  catchnext-batch-manual-launcher@.service
+  catchnext-batch-manual-launcher.socket
   catchnext-batch-daily.service
   catchnext-batch-daily.timer
 )

@@ -9,7 +9,7 @@ CatchNextTrading 온프레미스 서버의 중앙 배포 저장소입니다.
 - 호스트 Nginx 공개 라우팅과 Docker 내부 검색 gateway
 - `weasel-api`, `analyize-server` Blue/Green 배포
 - `web-front` 정적 파일 원자적 교체
-- `weasel-batch` one-shot 실행과 수동 요청 큐 처리
+- `weasel-batch` one-shot 실행과 socket activation 기반 수동 요청 처리
 - GitHub Actions self-hosted runner 기반 중앙 배포
 
 서비스 소스 저장소를 운영 서버에 clone할 필요는 없습니다. 각 서비스의 릴리스 Workflow가 annotated

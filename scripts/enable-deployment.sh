@@ -28,7 +28,7 @@ touch "${STATE_ROOT}/deployment-enabled"
 chown cnt-auto-deploy:cnt-auto-deploy "${STATE_ROOT}/deployment-enabled"
 chmod 0640 "${STATE_ROOT}/deployment-enabled"
 
-systemctl enable --now catchnext-batch-queue.timer
+systemctl enable --now catchnext-batch-manual-launcher.socket
 
 echo "Central deployment is enabled."
 echo "The automatic daily batch timer is intentionally still disabled."

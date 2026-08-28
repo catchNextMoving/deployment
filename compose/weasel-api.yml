@@ -9,10 +9,18 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SEARCH_ENGINE_BASE_URL: http://search-gateway:8000
+    group_add:
+      - "10001"
     ports:
       - "127.0.0.1:${HOST_PORT:?HOST_PORT is required}:8080"
     volumes:
       - /opt/catchnexttrading/data/attachments:/data/attachments
+      - type: bind
+        source: /run/catchnexttrading
+        target: /run/catchnexttrading
+        read_only: true
+        bind:
+          create_host_path: false
     stop_grace_period: 45s
     networks:
       - internal

@@ -66,6 +66,22 @@ GHCR package Actions read 권한으로 private 이미지를 pull합니다.
 - 호스트 Nginx는 공개 프론트/API ingress와 API color 전환을 소유합니다.
 - Docker 내부 `search-gateway`가 검색서버 color 전환을 소유하며 외부 또는 호스트 포트를 공개하지 않습니다.
 
+## 수동 배치 실행
+
+API는 UID/GID `10001:10001`로 실행하며 read-only로 bind mount한
+`/run/catchnexttrading/manual-batch.sock`에 숫자 request ID 한 줄만 보냅니다. Docker socket, host
+systemd와 sudo는 API에 노출하지 않습니다. socket inode는 `root:10001`, `0660`으로 제한합니다.
+
+systemd socket은 `Accept=yes`로 연결마다 짧은 handler service를 시작합니다. handler는 EOF까지 입력을
+검증하고 DB에서 해당 요청이 `LAUNCH_REQUESTED`인지 이벤트 시점에 한 번만 확인합니다. 확인을 통과한 ID는
+기존 `catchnext-batch-manual@<requestId>.service`로 넘기며 systemd가 요청을 수락한 경우에만 `STARTED`를
+응답합니다. 유휴 상태에는 handler 프로세스와 수동 요청 DB 조회가 없습니다.
+
+운영 API의 blue와 green은 같은 read-only mount와 launcher 환경을 사용합니다. socket이 없거나 응답하지
+않거나 `ERROR`를 반환하면 API가 요청을 `LAUNCH_FAILED`로 기록합니다. 자동 일일 배치 timer와
+`run-batch.sh automatic` 경로는 이 수동 실행 경로와 독립적입니다. 기존 polling 서버의 전환 순서와 검증은
+[`manual-batch-socket-cutover.md`](manual-batch-socket-cutover.md)를 따릅니다.
+
 ## 내부 검색 라우팅
 
 - API는 `catchnext-internal` 네트워크의 고정 DNS `http://search-gateway:8000`만 호출합니다.
