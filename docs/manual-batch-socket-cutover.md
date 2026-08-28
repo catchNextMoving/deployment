@@ -4,7 +4,8 @@
 
 API 컨테이너는 `/run/catchnexttrading`을 read-only로 bind mount하고
 `/run/catchnexttrading/manual-batch.sock`에 request ID와 개행만 전송합니다. 컨테이너 프로세스의
-UID/GID는 `10001:10001`이며 socket은 `root:10001`, `0660`으로 생성합니다. API에는 Docker socket,
+UID/GID는 `10001:10001`이며 호스트의 `catchnext-api` 그룹도 GID `10001`로 고정합니다. socket은
+`root:catchnext-api`, `0660`으로 생성합니다. API에는 Docker socket,
 호스트 systemd, sudo 권한을 제공하지 않습니다.
 
 `catchnext-batch-manual-launcher.socket`은 별도 프로세스 없이 연결을 기다립니다. `Accept=yes`로 연결마다
