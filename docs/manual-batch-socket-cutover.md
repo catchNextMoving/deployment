@@ -53,7 +53,8 @@ sudo bash /home/wcwdfu/deployment/scripts/enable-deployment.sh
    ```
 
 3. Unix socket launcher가 포함된 `weasel-api` digest를 중앙 Workflow로 배포합니다. 같은 digest를 한 번 더
-   배포해 blue와 green을 모두 새 Compose와 이미지로 재생성합니다. 각 배포 후 mount와 환경을 확인합니다.
+   배포해 blue와 green을 모두 새 Compose와 이미지로 재생성합니다. 각 배포의 15분 관찰이 끝나면 직전
+   color는 stopped 상태로 보존되므로, 두 번째 배포 뒤에는 최신 color 하나만 실행됩니다. mount와 환경을 확인합니다.
 
    ```bash
    for color in blue green; do

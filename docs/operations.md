@@ -5,8 +5,8 @@
 | 식별자 | 이미지 | 운영 방식 |
 |---|---|---|
 | `web-front` | `ghcr.io/catchnextmoving/web-front` | `/dist`를 source SHA와 image digest 고유 release로 추출한 뒤 symlink 원자 교체 |
-| `weasel-api` | `ghcr.io/catchnextmoving/weasel-api` | Blue/Green, readiness 성공 후 Nginx 전환 |
-| `analyize-server` | `ghcr.io/catchnextmoving/analyize-server` | Blue/Green, readiness 성공 후 Docker 내부 gateway 전환 |
+| `weasel-api` | `ghcr.io/catchnextmoving/weasel-api` | Blue/Green, Nginx 전환 후 15분 관찰하고 이전 color 중지 |
+| `analyize-server` | `ghcr.io/catchnextmoving/analyize-server` | Blue/Green, 내부 gateway 전환 후 15분 관찰하고 이전 color 중지 |
 | `weasel-batch` | `ghcr.io/catchnextmoving/weasel-batch` | 상시 실행하지 않고 systemd에서 one-shot 실행 |
 
 PostgreSQL 18 + pgvector와 Redis 8.2 Extended 계열은 애플리케이션 color와 무관하게 한 벌만 운영합니다.
@@ -170,8 +170,30 @@ timeout은 3초, 시도 간 대기는 2초입니다. 검색서버는 성공 후 
 
 API는 자체 readiness 성공 후 새 API 컨테이너 안에서 `http://search-gateway:8000/api/v1/health/readiness`를
 최대 10회 확인합니다. 이 연결 검사가 성공해야 호스트 Nginx의 공개 API upstream을 전환합니다. 연결 검사나
-Nginx reload가 실패하면 target color를 내리고 현재 공개 API를 유지합니다. 정상 전환된 직전 color는 다음
-배포까지 남습니다.
+Nginx reload가 실패하면 target color를 내리고 현재 공개 API를 유지합니다.
+
+정상 전환 뒤에는 이전 color를 실행한 채 15분 동안 10초 간격으로 새 color readiness를 확인합니다. 검색서버는
+내부 gateway 경유 readiness도 함께 확인합니다. 세 번 연속 실패하면 upstream을 이전 color로 자동 복구하고
+실패한 새 color를 내리며 Workflow를 실패 처리합니다. 관찰을 통과하면 이전 color에 Compose의 graceful stop
+시간과 동일한 종료 유예를 적용합니다. 이전 컨테이너와 image digest는 삭제하지 않고 다음 배포가 그 color를
+교체할 때까지 보존합니다. 따라서 평상시에는 서비스별 활성 color 한 개만 실행됩니다. 15분 관찰 때문에 중앙
+배포 Workflow 제한은 45분입니다.
+
+### 관찰 종료 후 수동 롤백
+
+관찰 종료 뒤 새 버전 장애가 확인되면 `deployment` 저장소 Actions에서
+`Roll back production service` Workflow를 실행하고 `weasel-api` 또는 `analyize-server`를 선택합니다.
+Workflow는 다음 순서로 동작합니다.
+
+1. 서비스별 `previous.env`가 가리키는 중지된 이전 color와 image digest를 검증합니다.
+2. 보존된 컨테이너를 재기동합니다. 컨테이너가 없으면 보존된 로컬 image digest와 현재 Compose로 재생성합니다.
+3. 자체 readiness를 확인하고 API는 검색 gateway 연결, 검색서버는 gateway upstream 전환까지 검증합니다.
+4. 트래픽 전환 성공 뒤 문제가 생긴 현재 color를 graceful stop하고 현재·이전 상태 기록을 서로 바꿉니다.
+
+실행 중인 배포와 롤백은 같은 Actions `concurrency`와 서버 `flock`을 사용하므로 동시에 상태를 바꾸지 않습니다.
+이전 상태 파일이나 stopped 컨테이너를 운영자가 먼저 삭제하면 자동 재생성 또는 롤백이 실패할 수 있으므로,
+다음 배포 전에는 수동으로 정리하지 않습니다. 롤백은 DB를 되돌리지 않으므로 migration은 이전 이미지와
+호환되는 expand/contract 방식이어야 합니다.
 
 프론트는 실행 컨테이너로 서비스하지 않습니다. 이미지의 `/dist`를
 `releases/<source_sha>-<image_digest>` 고유 경로에 추출하고 `index.html`을 확인한 뒤

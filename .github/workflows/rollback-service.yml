@@ -1,0 +1,54 @@
+name: Roll back production service
+
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Service to roll back to its retained previous color
+        required: true
+        type: choice
+        options:
+          - weasel-api
+          - analyize-server
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catchnext-onprem-production
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Roll back ${{ inputs.service }}
+    runs-on:
+      - self-hosted
+      - canect-onprem
+      - deployment
+    timeout-minutes: 15
+    environment: production
+
+    steps:
+      - name: Check out central deployment repository
+        uses: actions/checkout@v6
+
+      - name: Validate runner and runtime
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "cnt-auto-deploy"
+          docker version >/dev/null
+          test -d /opt/catchnexttrading
+
+      - name: Install current runtime assets
+        shell: bash
+        run: bash scripts/sync-runtime.sh
+
+      - name: Roll back
+        shell: bash
+        env:
+          ROLLBACK_SERVICE: ${{ inputs.service }}
+        run: |
+          set -Eeuo pipefail
+          /opt/catchnexttrading/runtime/scripts/deploy-service.sh \
+            rollback "$ROLLBACK_SERVICE"
