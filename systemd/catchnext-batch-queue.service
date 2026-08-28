@@ -1,9 +1,0 @@
-[Unit]
-Description=Dispatch queued CatchNextTrading manual batches
-Requires=docker.service
-After=docker.service
-ConditionPathExists=/opt/catchnexttrading/state/deployment-enabled
-
-[Service]
-Type=oneshot
-ExecStart=/opt/catchnexttrading/runtime/scripts/dispatch-queued-batches.sh

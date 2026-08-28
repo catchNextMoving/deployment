@@ -56,7 +56,7 @@ bootstrap은 다음 작업을 수행합니다.
 - 런타임/상태/데이터 디렉터리 권한 설정
 - PostgreSQL·Redis 비밀번호 자동 생성
 - 검색용 PostgreSQL 읽기 전용 계정 초기화 스크립트 설치
-- Nginx와 batch systemd 단위 설치
+- Nginx와 batch one-shot 및 수동 launcher socket systemd 단위 설치
 - Nginx가 Docker보다 먼저 시작되지 않도록 systemd 시작 순서 설정
 - runner에 Nginx 설정검사와 reload만 허용하는 sudoers 설치
 - Ubuntu 기본 Nginx 공개 사이트 비활성화
@@ -87,8 +87,8 @@ SSH tunnel 인증과 PostgreSQL 인증은 서로 별개입니다. 운영 DB를 �
   저장됩니다. 애플리케이션 컨테이너 UID/GID `10001:10001`만 쓰도록 bootstrap에서 권한을 설정합니다.
 - 프론트 release와 `current` symlink도 `/opt/catchnexttrading/frontend`에 남습니다.
 - runner와 Nginx는 systemd 서비스이고, Nginx는 Docker가 active가 된 뒤 시작됩니다. 중앙 배포 활성화
-  후 수동 batch queue timer도 재부팅 시 다시 시작됩니다. 서버 기동 후 Docker, runner, Nginx 상태를
-  운영 점검으로 확인합니다.
+  후 수동 batch launcher socket도 재부팅 시 다시 시작됩니다. 연결이 없을 때 handler 프로세스와 DB 조회는
+  발생하지 않습니다. 서버 기동 후 Docker, runner, Nginx와 launcher socket 상태를 확인합니다.
 - 현재 PostgreSQL과 로컬 파일의 자동 백업은 구성하지 않았습니다. 디스크 고갈과 장치 장애는 별도
   모니터링·백업 정책을 결정하기 전까지 운영 위험으로 남습니다.
 
@@ -179,8 +179,11 @@ Nginx reload가 실패하면 target color를 내리고 현재 공개 API를 유�
 재사용하며 현재 서비스 중인 release 디렉터리는 배포 과정에서 삭제하지 않습니다. release 자동 정리는
 아직 없으므로 현재 target을 확인하지 않은 수동 삭제는 금지합니다.
 
-Batch 배포는 활성 digest만 기록합니다. 어드민 API가 DB에 저장한 `QUEUED` 수동 요청은 30초 간격
-systemd timer가 숫자 request ID를 찾아 one-shot 컨테이너에 전달합니다.
+Batch 배포는 활성 digest만 기록합니다. 어드민 API는 DB에 요청을 `LAUNCH_REQUESTED`로 저장한 뒤 host
+socket에 숫자 request ID 한 줄을 전달합니다. socket activation handler는 상태를 한 번 확인하고 기존
+manual systemd template으로 one-shot 컨테이너를 시작합니다. 유휴 polling과 수동 queue timer는 없습니다.
+기존 polling 서버는 [수동 배치 socket 전환 절차](manual-batch-socket-cutover.md)에 따라 새 API 검증과
+잔여 `QUEUED=0` 확인 후에만 timer를 제거합니다.
 
 ### 기존 host-gateway 검색 경로 전환
 

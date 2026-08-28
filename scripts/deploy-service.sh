@@ -81,6 +81,18 @@ fi
 
 docker pull "${image}"
 
+if [[ "${service}" == "weasel-api" ]]; then
+  [[ -S /run/catchnexttrading/manual-batch.sock ]] || {
+    echo "Manual batch launcher socket is not ready." >&2
+    exit 1
+  }
+  grep -Fxq 'ADMIN_BATCH_MANUAL_LAUNCHER_MODE=unix-socket' "${CONFIG_ROOT}/weasel.env"
+  grep -Fxq 'ADMIN_BATCH_MANUAL_LAUNCHER_SOCKET_PATH=/run/catchnexttrading/manual-batch.sock' \
+    "${CONFIG_ROOT}/weasel.env"
+  grep -Fxq 'ADMIN_BATCH_MANUAL_LAUNCHER_SOCKET_TIMEOUT_MILLIS=5000' \
+    "${CONFIG_ROOT}/weasel.env"
+fi
+
 reload_nginx() {
   sudo /usr/sbin/nginx -t
   sudo /usr/bin/systemctl reload nginx

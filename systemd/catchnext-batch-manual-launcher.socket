@@ -1,0 +1,16 @@
+[Unit]
+Description=CatchNextTrading manual batch launcher socket
+ConditionPathExists=/opt/catchnexttrading/state/deployment-enabled
+
+[Socket]
+ListenStream=/run/catchnexttrading/manual-batch.sock
+Accept=yes
+SocketUser=root
+SocketGroup=10001
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+MaxConnections=16
+
+[Install]
+WantedBy=sockets.target

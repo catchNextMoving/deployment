@@ -16,6 +16,13 @@ for directory in compose infra nginx scripts systemd; do
   cp -a "${SOURCE_ROOT}/${directory}/." "${RUNTIME_ROOT}/${directory}/"
 done
 
+if [[ -e /opt/catchnexttrading/state/manual-batch-socket-cutover-complete ]]; then
+  rm -f -- \
+    "${RUNTIME_ROOT}/systemd/catchnext-batch-queue.service" \
+    "${RUNTIME_ROOT}/systemd/catchnext-batch-queue.timer" \
+    "${RUNTIME_ROOT}/scripts/dispatch-queued-batches.sh"
+fi
+
 if [[ ${EUID} -eq 0 ]]; then
   chown -R "${RUNTIME_USER}:${RUNTIME_USER}" "${RUNTIME_ROOT}"
 fi
