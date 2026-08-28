@@ -19,6 +19,8 @@ if ! id "${RUNNER_USER}" >/dev/null 2>&1; then
   exit 1
 fi
 
+bash "${REPOSITORY_ROOT}/scripts/ensure-manual-batch-socket-group.sh"
+
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install --yes nginx curl jq openssl

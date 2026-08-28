@@ -9,6 +9,7 @@ if [[ ${EUID} -ne 0 ]]; then
   exit 1
 fi
 
+bash "${REPOSITORY_ROOT}/scripts/ensure-manual-batch-socket-group.sh"
 bash "${REPOSITORY_ROOT}/scripts/sync-runtime.sh"
 bash "${REPOSITORY_ROOT}/scripts/configure-manual-batch-launcher-env.sh"
 

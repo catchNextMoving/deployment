@@ -70,7 +70,8 @@ GHCR package Actions read 권한으로 private 이미지를 pull합니다.
 
 API는 UID/GID `10001:10001`로 실행하며 read-only로 bind mount한
 `/run/catchnexttrading/manual-batch.sock`에 숫자 request ID 한 줄만 보냅니다. Docker socket, host
-systemd와 sudo는 API에 노출하지 않습니다. socket inode는 `root:10001`, `0660`으로 제한합니다.
+systemd와 sudo는 API에 노출하지 않습니다. 호스트의 `catchnext-api` 그룹은 GID `10001`로 고정하며
+socket inode는 `root:catchnext-api`, `0660`으로 제한합니다.
 
 systemd socket은 `Accept=yes`로 연결마다 짧은 handler service를 시작합니다. handler는 EOF까지 입력을
 검증하고 DB에서 해당 요청이 `LAUNCH_REQUESTED`인지 이벤트 시점에 한 번만 확인합니다. 확인을 통과한 ID는
