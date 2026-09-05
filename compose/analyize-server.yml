@@ -8,9 +8,20 @@ services:
       - /etc/catchnexttrading/analyize.env
     environment:
       APP_ENV: prod
+      MONITORING_USERNAME: prometheus
+      MONITORING_JSON_LOGS: "true"
+      MONITORING_LOG_FILE: ""
+      MONITORING_ENVIRONMENT: prod
+      MONITORING_INSTANCE: search-engine-${COLOR:?COLOR is required}
+      DEPLOYMENT_SLOT: ${COLOR:?COLOR is required}
     ports:
       - "127.0.0.1:${HOST_PORT:?HOST_PORT is required}:8000"
     stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "5"
     networks:
       - internal
 

@@ -1,0 +1,59 @@
+groups:
+  - name: production-platform
+    rules:
+      - alert: ProductionWeaselApiTargetMissing
+        expr: absent(up{job="weasel-api",environment="prod"})
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: No production API scrape target is registered
+          description: Check deployment state, running colors and update-monitoring-targets.sh.
+
+      - alert: ProductionWeaselApiAllReplicasUnavailable
+        expr: max(up{job="weasel-api",environment="prod"}) < 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: All registered production API metric targets are unavailable
+
+      - alert: ProductionPostgresExporterUnavailable
+        expr: up{job="postgres",environment="prod"} == 0 or pg_up{job="postgres",environment="prod"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Production PostgreSQL monitoring is unavailable
+
+      - alert: ProductionRedisExporterUnavailable
+        expr: up{job="redis",environment="prod"} == 0 or redis_up{job="redis",environment="prod"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: A production Redis monitoring target is unavailable
+
+      - alert: ProductionNodeExporterUnavailable
+        expr: up{job="node",environment="prod"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Production host metrics are unavailable
+
+      - alert: ProductionRootFilesystemLow
+        expr: node_filesystem_avail_bytes{job="node",environment="prod",mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{job="node",environment="prod",mountpoint="/",fstype!~"tmpfs|overlay"} < 0.15
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Production root filesystem has less than 15 percent free
+
+      - alert: ProductionHostMemoryLow
+        expr: node_memory_MemAvailable_bytes{job="node",environment="prod"} / node_memory_MemTotal_bytes{job="node",environment="prod"} < 0.10
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Production host has less than 10 percent available memory

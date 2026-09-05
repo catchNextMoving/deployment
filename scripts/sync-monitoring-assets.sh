@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+readonly SOURCE_REPOSITORY="catchNextMoving/main-server"
+readonly DEFAULT_BRANCH="main"
+readonly ASSET_ROOT="${MONITORING_ASSET_ROOT:-/opt/catchnexttrading/monitoring}"
+readonly RENDER_CONFIG="${MONITORING_RENDER_CONFIG:-/opt/catchnexttrading/runtime/monitoring/render.production.json}"
+readonly RUNTIME_USER="cnt-auto-deploy"
+
+usage() {
+  echo "Usage: $0 <40-character-main-server-sha> [--allow-unreleased]" >&2
+  exit 2
+}
+
+[[ $# -ge 1 && $# -le 2 ]] || usage
+source_sha="$1"
+allow_unreleased="false"
+if [[ $# -eq 2 ]]; then
+  [[ "$2" == "--allow-unreleased" ]] || usage
+  allow_unreleased="true"
+fi
+[[ "${source_sha}" =~ ^[0-9a-f]{40}$ ]] || {
+  echo "Invalid source SHA: ${source_sha}" >&2
+  exit 2
+}
+[[ -s "${RENDER_CONFIG}" ]] || {
+  echo "Missing render configuration: ${RENDER_CONFIG}" >&2
+  exit 1
+}
+
+gh_as_calling_user() {
+  if [[ ${EUID} -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
+    if [[ -n "${GH_TOKEN:-}" ]]; then
+      sudo --preserve-env=GH_TOKEN -u "${SUDO_USER}" -- gh "$@"
+    else
+      sudo -u "${SUDO_USER}" -- gh "$@"
+    fi
+  else
+    gh "$@"
+  fi
+}
+
+resolved_sha="$(gh_as_calling_user api "repos/${SOURCE_REPOSITORY}/commits/${source_sha}" --jq .sha)"
+[[ "${resolved_sha}" == "${source_sha}" ]] || {
+  echo "GitHub resolved a different commit: ${resolved_sha}" >&2
+  exit 1
+}
+
+if [[ "${allow_unreleased}" != "true" ]]; then
+  comparison="$(gh_as_calling_user api "repos/${SOURCE_REPOSITORY}/compare/${source_sha}...${DEFAULT_BRANCH}" --jq .status)"
+  if [[ "${comparison}" != "ahead" && "${comparison}" != "identical" ]]; then
+    echo "Source SHA is not contained in ${SOURCE_REPOSITORY}:${DEFAULT_BRANCH}." >&2
+    echo "Use --allow-unreleased only for a non-production rehearsal." >&2
+    exit 1
+  fi
+fi
+
+install -d -m 0750 "${ASSET_ROOT}" "${ASSET_ROOT}/releases"
+release="${ASSET_ROOT}/releases/${source_sha}"
+if [[ ! -d "${release}" ]]; then
+  temporary_root="$(mktemp -d)"
+  staging="$(mktemp -d "${ASSET_ROOT}/releases/.${source_sha}.staging.XXXXXX")"
+  cleanup() {
+    rm -rf -- "${temporary_root}"
+    if [[ -n "${staging:-}" && -d "${staging}" ]]; then
+      rm -rf -- "${staging}"
+    fi
+  }
+  trap cleanup EXIT
+
+  gh_as_calling_user api \
+    -H 'Accept: application/vnd.github+json' \
+    "repos/${SOURCE_REPOSITORY}/tarball/${source_sha}" > "${temporary_root}/source.tar.gz"
+  mkdir "${temporary_root}/source"
+  tar --extract --gzip --file "${temporary_root}/source.tar.gz" --directory "${temporary_root}/source"
+  source_root="$(find "${temporary_root}/source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+  [[ -n "${source_root}" && -s "${source_root}/monitoring/render.py" ]] || {
+    echo "Downloaded commit does not contain the monitoring renderer." >&2
+    exit 1
+  }
+
+  python3 "${source_root}/monitoring/render.py" \
+    --config "${RENDER_CONFIG}" \
+    --output "${staging}" \
+    --components grafana alerts
+  install -d -m 0750 "${staging}/postgres"
+  install -m 0640 "${source_root}/monitoring/local/postgres/queries.yml" \
+    "${staging}/postgres/queries.yml"
+
+  find "${staging}/grafana/dashboards" -type f -name '*.json' -print0 \
+    | xargs -0 -r jq empty
+  jq -n \
+    --arg repository "${SOURCE_REPOSITORY}" \
+    --arg source_sha "${source_sha}" \
+    --arg rendered_at "$(date --iso-8601=seconds)" \
+    '{source_repository:$repository,source_sha:$source_sha,rendered_at:$rendered_at}' \
+    > "${staging}/manifest.json"
+
+  chmod -R a=rX,u+w "${staging}"
+  mv -- "${staging}" "${release}"
+  staging=""
+  trap - EXIT
+  rm -rf -- "${temporary_root}"
+fi
+
+[[ "$(jq -r .source_sha "${release}/manifest.json")" == "${source_sha}" ]] || {
+  echo "Existing monitoring release manifest is invalid: ${release}" >&2
+  exit 1
+}
+
+old_target=""
+if [[ -L "${ASSET_ROOT}/current" ]]; then
+  old_target="$(readlink "${ASSET_ROOT}/current")"
+fi
+rm -f -- "${ASSET_ROOT}/current.next"
+ln -s "releases/${source_sha}" "${ASSET_ROOT}/current.next"
+mv -Tf -- "${ASSET_ROOT}/current.next" "${ASSET_ROOT}/current"
+if [[ -n "${old_target}" && "${old_target}" != "releases/${source_sha}" ]]; then
+  rm -f -- "${ASSET_ROOT}/previous"
+  ln -s "${old_target}" "${ASSET_ROOT}/previous"
+fi
+
+if id "${RUNTIME_USER}" >/dev/null 2>&1 && [[ ${EUID} -eq 0 ]]; then
+  chown -R "${RUNTIME_USER}:${RUNTIME_USER}" "${release}"
+  chown -h "${RUNTIME_USER}:${RUNTIME_USER}" "${ASSET_ROOT}/current"
+  [[ ! -L "${ASSET_ROOT}/previous" ]] || chown -h "${RUNTIME_USER}:${RUNTIME_USER}" "${ASSET_ROOT}/previous"
+fi
+
+echo "Monitoring assets selected: ${SOURCE_REPOSITORY}@${source_sha}"

@@ -9,6 +9,9 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: prod
       SEARCH_ENGINE_BASE_URL: http://search-gateway:8000
+      MONITORING_ENVIRONMENT: prod
+      MONITORING_INSTANCE: weasel-api-${COLOR:?COLOR is required}
+      DEPLOYMENT_SLOT: ${COLOR:?COLOR is required}
     group_add:
       - "10001"
     ports:
@@ -22,6 +25,11 @@ services:
         bind:
           create_host_path: false
     stop_grace_period: 45s
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "5"
     networks:
       - internal
 

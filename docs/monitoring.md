@@ -1,0 +1,82 @@
+# 운영 모니터링
+
+중앙 배포 저장소는 운영 Prometheus·Grafana·Loki·Alloy·Alertmanager와 PostgreSQL·Redis·호스트
+exporter를 실행한다. 애플리케이션 대시보드와 Prometheus 알림 규칙은 중앙에 복제하지 않고
+`catchNextMoving/main-server`의 검증된 40자 commit SHA에서 받아 환경 값을 렌더링한다.
+
+검색 서버 저장소의 구현은 중앙 배포 범위가 아니다. 검색 수집은 기본 비활성 상태이며 검색 서버가
+인증된 `GET /metrics`와 JSON 로그 계약을 제공한 뒤 중앙 플래그로 연결한다.
+
+## 역할과 경로
+
+- `/etc/catchnexttrading/monitoring.env`: 이미지 버전, 보관 정책과 운영 비밀 값
+- `/etc/catchnexttrading/monitoring/`: Prometheus가 읽는 API·검색 메트릭 비밀번호 파일
+- `/opt/catchnexttrading/monitoring/releases/<source_sha>`: 렌더링한 불변 대시보드·알림 원본
+- `/opt/catchnexttrading/monitoring/current`: 현재 선택한 원본
+- `/opt/catchnexttrading/monitoring/previous`: 즉시 되돌릴 이전 원본
+- `/opt/catchnexttrading/state/monitoring/targets`: 실행 중인 Blue/Green 수집 대상
+
+운영 포트는 모두 호스트 loopback에만 연다.
+
+| 화면 | 호스트 주소 |
+|---|---|
+| Grafana | `http://127.0.0.1:13000` |
+| Prometheus | `http://127.0.0.1:19090` |
+| Loki readiness | `http://127.0.0.1:13100/ready` |
+| Alertmanager | `http://127.0.0.1:19093` |
+
+외부에 직접 공개하지 않는다. 원격 운영자는 SSH tunnel이나 별도로 승인한 인증 프록시를 사용한다.
+
+## 최초 설치
+
+먼저 메인 서버 모니터링 변경이 `main`에 포함된 릴리스 commit인지 확인한다. 브랜치 commit은 운영에
+사용할 수 없으며 리허설에서만 `--allow-unreleased`를 허용한다.
+
+```bash
+sudo bash /home/wcwdfu/deployment/scripts/bootstrap-monitoring.sh
+sudo bash /opt/catchnexttrading/runtime/scripts/sync-monitoring-assets.sh <main-server-source-sha>
+sudo bash /opt/catchnexttrading/runtime/scripts/start-monitoring.sh
+sudo bash /opt/catchnexttrading/runtime/scripts/test-monitoring.sh
+```
+
+bootstrap은 기존 `/etc/catchnexttrading/weasel.env`에 운영 메트릭 활성화 값과 무작위 비밀번호를
+원자적으로 기록한다. 기존 API 컨테이너는 변경하지 않으며 다음 API 배포부터 적용된다.
+`start-monitoring.sh`는 최소 권한 `weasel_monitor` DB 계정을 생성·갱신하고 모니터링 컨테이너만 기동한다.
+
+메인 서버 SHA를 바꿀 때는 `sync-monitoring-assets.sh`로 새 release를 먼저 생성한 뒤
+`start-monitoring.sh`를 다시 실행한다. 생성 실패 시 `current`는 바뀌지 않는다. 적용 후 문제가 있으면
+다음 명령으로 직전 원본과 컨테이너 구성을 복구한다.
+
+```bash
+sudo bash /opt/catchnexttrading/runtime/scripts/rollback-monitoring-assets.sh
+```
+
+## Blue/Green과 로그
+
+`deploy-service.sh`는 모니터링 활성화 이후 컨테이너 시작·중지 때마다 target JSON을 원자 교체한다.
+전환 관찰 중에는 실행 중인 두 color를 모두 직접 수집하고 종료된 color는 제거한다. API target에는
+`service`, `environment`, `instance`, `deployment_slot` 라벨을 붙인다.
+
+API와 배치는 운영 표준 출력의 Logstash JSON을 Docker `json-file`로 보관한다. Alloy는 Docker socket을
+마운트하지 않고 `/var/lib/docker/containers`를 읽기 전용으로 tail하며, 내부 JSON에 `service`가 있는
+애플리케이션 로그만 Loki로 전달한다. 요청 ID나 SQL 원문은 Loki 인덱스 라벨로 만들지 않는다.
+
+## 검색 서버 연결
+
+검색 서버가 메인 서버의 검색 모니터링 계약을 구현하고 해당 운영 이미지가 배포된 뒤에만 진행한다.
+
+1. `/etc/catchnexttrading/analyize.env`에 검색 서버가 요구하는 인증·JSON 로그 값을 설정한다.
+2. `/etc/catchnexttrading/monitoring.env`의 `SEARCH_MONITORING_ENABLED`를 `true`로 변경한다.
+3. 실행 중인 검색 color를 새 설정이 포함된 이미지로 순차 배포한다.
+4. `update-monitoring-targets.sh`, `test-monitoring.sh`로 수집 상태를 확인한다.
+
+플래그가 `false`면 검색 대시보드 원본은 유지하지만 Prometheus target은 만들지 않으므로 미구현 서버에
+대한 잘못된 수집 실패 알림이 발생하지 않는다.
+
+## 아직 별도 승인이 필요한 항목
+
+- Alertmanager의 외부 수신처와 관련 secret
+- Grafana를 외부 도메인으로 제공할지 여부와 접근 인증 방식
+- PMM 3.7.1 추가 기동 여부. 로컬 검증 구성은 약 4.5GiB를 추가 사용하므로 기본 스택에 포함하지 않는다.
+- PostgreSQL jsonlog·`pg_stat_statements` 적용과 DB 재시작 시점
+- 보관 기간을 늘리기 전 실제 Prometheus·Loki 디스크 증가량 검토

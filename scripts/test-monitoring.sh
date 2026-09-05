@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+readonly PROMETHEUS_URL="http://127.0.0.1:19090"
+
+curl --fail --silent --show-error "${PROMETHEUS_URL}/-/ready" >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:13000/api/health | jq --exit-status '.database == "ok"' >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:13100/ready >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:19093/-/ready >/dev/null
+
+curl --fail --silent --show-error "${PROMETHEUS_URL}/api/v1/status/config" \
+  | jq --exit-status '.status == "success"' >/dev/null
+curl --fail --silent --show-error "${PROMETHEUS_URL}/api/v1/rules" \
+  | jq --exit-status '.status == "success" and ([.data.groups[].rules[]] | length > 0)' >/dev/null
+
+core_down="$(curl --fail --silent --show-error \
+  --get --data-urlencode 'query=up{job=~"prometheus|postgres|redis|loki|alloy|node"} != 1' \
+  "${PROMETHEUS_URL}/api/v1/query" | jq '.data.result | length')"
+[[ "${core_down}" == "0" ]] || {
+  echo "One or more core monitoring targets are down." >&2
+  exit 1
+}
+
+echo "Core monitoring checks passed."
+curl --fail --silent --show-error "${PROMETHEUS_URL}/api/v1/targets" \
+  | jq -r '.data.activeTargets[] | [.labels.job,.labels.instance,.health] | @tsv'

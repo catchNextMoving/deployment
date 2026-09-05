@@ -93,6 +93,18 @@ record_state() {
   mv -- "${temporary}" "${target}"
 }
 
+refresh_monitoring_targets() {
+  [[ -e "${STATE_ROOT}/monitoring-enabled" ]] || return 0
+  local updater="${RUNTIME_ROOT}/scripts/update-monitoring-targets.sh"
+  if [[ ! -x "${updater}" ]]; then
+    echo "Monitoring target updater is unavailable: ${updater}" >&2
+    return 0
+  fi
+  if ! "${updater}"; then
+    echo "Warning: monitoring targets could not be refreshed." >&2
+  fi
+}
+
 if [[ ! -e "${STATE_ROOT}/deployment-enabled" && "${action}" == "rollback" ]]; then
   echo "Runtime is not enabled; rollback is unavailable." >&2
   exit 1
@@ -416,6 +428,7 @@ start_retained_color() {
       return 1
     }
     docker start "${container}" >/dev/null
+    refresh_monitoring_targets
     return 0
   fi
 
@@ -426,6 +439,7 @@ start_retained_color() {
       --project-name "catchnext-${service}-${color}" \
       --file "${compose_file}" \
       up --detach "${compose_service}"
+  refresh_monitoring_targets
 }
 
 stop_target_deployment() {
@@ -439,6 +453,7 @@ stop_target_deployment() {
       --project-name "catchnext-${service}-${color}" \
       --file "${compose_file}" \
       down
+  refresh_monitoring_targets
 }
 
 deploy_frontend() {
@@ -528,6 +543,7 @@ deploy_blue_green() {
       --project-name "catchnext-${service}-${target_color}" \
       --file "${compose_file}" \
       up --detach --force-recreate "${compose_service}"
+  refresh_monitoring_targets
 
   if ! wait_for_readiness "${target_port}" "${health_path}"; then
     echo "Health check failed for ${service} ${target_color}" >&2
@@ -585,6 +601,7 @@ deploy_blue_green() {
     echo "Deployment is active, but the previous ${active_color} container could not be stopped." >&2
     return 1
   fi
+  refresh_monitoring_targets
   echo "Stopped previous ${service} ${active_color}; its container and image remain available for rollback."
 }
 
@@ -634,6 +651,7 @@ rollback_blue_green() {
     echo "Rollback is active, but the replaced ${current_color} container could not be stopped." >&2
     return 1
   fi
+  refresh_monitoring_targets
   echo "Rollback completed: ${service} ${previous_color}"
 }
 
