@@ -55,7 +55,50 @@ services:
     depends_on:
       - prometheus
       - loki
-    mem_limit: 768m
+    mem_limit: 1g
+
+  pmm-server:
+    <<: *service
+    image: ${PMM_SERVER_IMAGE:?PMM_SERVER_IMAGE is required}
+    container_name: catchnext-pmm-server
+    ports:
+      - "${PMM_BIND_ADDRESS:-127.0.0.1}:18081:8080"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${PMM_ADMIN_PASSWORD:?PMM_ADMIN_PASSWORD is required}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      PMM_DATA_RETENTION: ${PMM_DATA_RETENTION:-720h}
+      PMM_METRICS_RESOLUTION: ${PMM_METRICS_RESOLUTION:-15s}
+      PMM_METRICS_RESOLUTION_HR: "15s"
+      PMM_METRICS_RESOLUTION_MR: "15s"
+      PMM_METRICS_RESOLUTION_LR: "60s"
+      PMM_ENABLE_UPDATES: "0"
+      PMM_ENABLE_TELEMETRY: "0"
+      PMM_ENABLE_BACKUP_MANAGEMENT: "0"
+      PMM_ENABLE_NOMAD: "0"
+      VMAGENT_remoteWrite_maxDiskUsagePerURL: "104857600"
+    volumes:
+      - pmm-data:/srv
+    ulimits:
+      nofile:
+        soft: 1000000
+        hard: 1000000
+    mem_limit: 8g
+
+  pmm-client:
+    <<: *service
+    image: ${PMM_CLIENT_IMAGE:?PMM_CLIENT_IMAGE is required}
+    container_name: catchnext-pmm-client
+    environment:
+      PMM_AGENT_CONFIG_FILE: /usr/local/percona/pmm/config/pmm-agent.yaml
+      PMM_AGENT_LOG_LEVEL: warn
+    volumes:
+      - pmm-client-data:/usr/local/percona/pmm/config
+    depends_on:
+      pmm-server:
+        condition: service_healthy
+    mem_limit: 1g
 
   loki:
     <<: *service
@@ -154,6 +197,10 @@ volumes:
   loki-data:
   alloy-data:
   alertmanager-data:
+  pmm-data:
+    name: catchnext-pmm-data
+  pmm-client-data:
+    name: catchnext-pmm-client-data
 
 networks:
   internal:

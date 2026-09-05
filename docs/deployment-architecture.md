@@ -65,6 +65,9 @@ GHCR package Actions read 권한으로 private 이미지를 pull합니다.
 - PostgreSQL, 두 Redis, 내부 검색 gateway와 로컬 SSD 데이터는 애플리케이션 color와 무관하게 한 벌만 공유합니다.
 - 호스트 Nginx는 공개 프론트/API ingress와 API color 전환을 소유합니다.
 - Docker 내부 `search-gateway`가 검색서버 color 전환을 소유하며 외부 또는 호스트 포트를 공개하지 않습니다.
+- Prometheus·Grafana·Loki·Alloy·Alertmanager·PMM과 exporter는 애플리케이션 color와 무관하게 상시 실행합니다.
+- Grafana와 PMM 화면은 기본적으로 loopback에 바인딩하며 승인된 RFC1918 사설 주소에만 직접 공개합니다.
+- PMM Client는 Docker 내부 TLS로 PMM Server에 연결하고, PostgreSQL Query Analytics는 `pg_stat_statements`를 사용합니다.
 
 ## 수동 배치 실행
 

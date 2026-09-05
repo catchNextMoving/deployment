@@ -113,6 +113,59 @@ groups:
           summary: Production Loki storage reached its 10 GiB operational budget
           description: Inspect log volume and Loki compactor retention before changing or deleting data.
 
+      - alert: ProductionPmmStorageBudgetHigh
+        expr: |
+          (
+            catchnext_monitoring_storage_bytes{job="node",environment="prod",component="pmm"}
+            /
+            catchnext_monitoring_storage_budget_bytes{job="node",environment="prod",component="pmm"}
+            >= 0.80
+          )
+          and
+          (
+            catchnext_monitoring_storage_bytes{job="node",environment="prod",component="pmm"}
+            /
+            catchnext_monitoring_storage_budget_bytes{job="node",environment="prod",component="pmm"}
+            < 1
+          )
+        for: 10m
+        labels:
+          severity: warning
+          alert_group: monitoring-storage
+        annotations:
+          summary: Production PMM storage exceeded 80 percent of its 10 GiB budget
+
+      - alert: ProductionPmmStorageBudgetExceeded
+        expr: |
+          catchnext_monitoring_storage_bytes{job="node",environment="prod",component="pmm"}
+          /
+          catchnext_monitoring_storage_budget_bytes{job="node",environment="prod",component="pmm"}
+          >= 1
+        for: 5m
+        labels:
+          severity: critical
+          alert_group: monitoring-storage
+        annotations:
+          summary: Production PMM storage reached its 10 GiB operational budget
+          description: Inspect PMM metrics and Query Analytics retention before changing or deleting data.
+
+      - alert: ProductionPmmStorageMetricsStale
+        expr: |
+          (
+            time()
+            -
+            catchnext_monitoring_storage_metrics_timestamp_seconds{job="node",environment="prod",component="pmm"}
+            > 900
+          )
+          or
+          absent(catchnext_monitoring_storage_metrics_timestamp_seconds{job="node",environment="prod",component="pmm"})
+        for: 5m
+        labels:
+          severity: warning
+          alert_group: monitoring-storage
+        annotations:
+          summary: Production PMM storage measurement is stale
+
       - alert: ProductionMonitoringStorageMetricsStale
         expr: |
           (

@@ -63,12 +63,14 @@ install -d -o root -g root -m 0755 "${STATE_ROOT}/textfile"
 
 if [[ ! -s "${CONFIG_ROOT}/monitoring.env" ]]; then
   grafana_password="$(openssl rand -hex 32)"
+  pmm_admin_password="$(openssl rand -hex 32)"
   postgres_monitor_password="$(openssl rand -hex 32)"
   weasel_monitoring_password="$(openssl rand -hex 32)"
   search_monitoring_password="$(openssl rand -hex 32)"
   temporary="$(mktemp "${CONFIG_ROOT}/monitoring.env.tmp.XXXXXX")"
   if ! sed \
     -e "s|^GRAFANA_ADMIN_PASSWORD=.*|GRAFANA_ADMIN_PASSWORD=${grafana_password}|" \
+    -e "s|^PMM_ADMIN_PASSWORD=.*|PMM_ADMIN_PASSWORD=${pmm_admin_password}|" \
     -e "s|^POSTGRES_MONITOR_PASSWORD=.*|POSTGRES_MONITOR_PASSWORD=${postgres_monitor_password}|" \
     -e "s|^MONITORING_GID=.*|MONITORING_GID=${runner_gid}|" \
     -e "s|^WEASEL_MONITORING_PASSWORD=.*|WEASEL_MONITORING_PASSWORD=${weasel_monitoring_password}|" \
@@ -85,15 +87,38 @@ if [[ ! -s "${CONFIG_ROOT}/monitoring.env" ]]; then
   fi
 fi
 
+for key in \
+  PMM_SERVER_IMAGE PMM_CLIENT_IMAGE PMM_DATA_RETENTION \
+  PMM_METRICS_RESOLUTION PMM_STORAGE_BUDGET_BYTES; do
+  if [[ -z "$(env_value "${key}" "${CONFIG_ROOT}/monitoring.env")" ]]; then
+    set_env_value \
+      "${key}" \
+      "$(env_value "${key}" "${REPOSITORY_ROOT}/config/monitoring.env.example")" \
+      "${CONFIG_ROOT}/monitoring.env"
+  fi
+done
+if [[ -z "$(env_value PMM_ADMIN_PASSWORD "${CONFIG_ROOT}/monitoring.env")" ]]; then
+  set_env_value PMM_ADMIN_PASSWORD "$(openssl rand -hex 32)" "${CONFIG_ROOT}/monitoring.env"
+fi
+if [[ -z "$(env_value PMM_BIND_ADDRESS "${CONFIG_ROOT}/monitoring.env")" ]]; then
+  pmm_bind_address="$(env_value GRAFANA_BIND_ADDRESS "${CONFIG_ROOT}/monitoring.env")"
+  set_env_value PMM_BIND_ADDRESS "${pmm_bind_address:-127.0.0.1}" "${CONFIG_ROOT}/monitoring.env"
+fi
+
 weasel_monitoring_password="$(env_value WEASEL_MONITORING_PASSWORD "${CONFIG_ROOT}/monitoring.env")"
 search_monitoring_password="$(env_value SEARCH_MONITORING_PASSWORD "${CONFIG_ROOT}/monitoring.env")"
 loki_storage_budget_bytes="$(env_value LOKI_STORAGE_BUDGET_BYTES "${CONFIG_ROOT}/monitoring.env")"
+pmm_storage_budget_bytes="$(env_value PMM_STORAGE_BUDGET_BYTES "${CONFIG_ROOT}/monitoring.env")"
 if [[ -z "${loki_storage_budget_bytes}" ]]; then
   set_env_value LOKI_STORAGE_BUDGET_BYTES 10737418240 "${CONFIG_ROOT}/monitoring.env"
   loki_storage_budget_bytes=10737418240
 fi
 [[ "${loki_storage_budget_bytes}" =~ ^[1-9][0-9]*$ ]] || {
   echo "LOKI_STORAGE_BUDGET_BYTES must be a positive integer." >&2
+  exit 1
+}
+[[ "${pmm_storage_budget_bytes}" =~ ^[1-9][0-9]*$ ]] || {
+  echo "PMM_STORAGE_BUDGET_BYTES must be a positive integer." >&2
   exit 1
 }
 set_env_value MONITORING_GID "${runner_gid}" "${CONFIG_ROOT}/monitoring.env"
