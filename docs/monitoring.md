@@ -23,6 +23,7 @@ exporter를 실행한다. 애플리케이션 대시보드와 Prometheus 알림 �
 | Grafana | `http://127.0.0.1:13000` |
 | Prometheus | `http://127.0.0.1:19090` |
 | Loki readiness | `http://127.0.0.1:13100/ready` |
+| Alloy health | `http://127.0.0.1:12345/-/healthy` |
 | Alertmanager | `http://127.0.0.1:19093` |
 
 외부에 직접 공개하지 않는다. 원격 운영자는 SSH tunnel이나 별도로 승인한 인증 프록시를 사용한다.

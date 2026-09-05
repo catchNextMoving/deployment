@@ -31,7 +31,7 @@ loki.process "application_json" {
 
 	stage.json {
 		expressions = {
-			timestamp       = "@timestamp",
+			timestamp       = "\"@timestamp\"",
 			level           = "level",
 			service         = "service",
 			instance        = "instance",

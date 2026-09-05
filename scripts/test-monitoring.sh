@@ -14,6 +14,7 @@ bash "${RUNTIME_ROOT}/scripts/update-monitoring-storage-metrics.sh"
 curl --fail --silent --show-error "${PROMETHEUS_URL}/-/ready" >/dev/null
 curl --fail --silent --show-error http://127.0.0.1:13000/api/health | jq --exit-status '.database == "ok"' >/dev/null
 curl --fail --silent --show-error http://127.0.0.1:13100/ready >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:12345/-/healthy >/dev/null
 curl --fail --silent --show-error http://127.0.0.1:19093/-/ready >/dev/null
 
 curl --fail --silent --show-error "${PROMETHEUS_URL}/api/v1/status/config" \

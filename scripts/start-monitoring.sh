@@ -52,6 +52,8 @@ wait_for_url() {
 wait_for_url Prometheus http://127.0.0.1:19090/-/ready
 wait_for_url Grafana http://127.0.0.1:13000/api/health
 wait_for_url Loki http://127.0.0.1:13100/ready
+wait_for_url Alloy http://127.0.0.1:12345/-/ready
+wait_for_url Alloy http://127.0.0.1:12345/-/healthy
 wait_for_url Alertmanager http://127.0.0.1:19093/-/ready
 
 bash "${RUNTIME_ROOT}/scripts/update-monitoring-storage-metrics.sh"
