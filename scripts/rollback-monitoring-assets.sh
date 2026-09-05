@@ -21,7 +21,7 @@ done
 previous_target="$(readlink "${ASSET_ROOT}/previous")"
 current_target="$(readlink "${ASSET_ROOT}/current")"
 for target in "${previous_target}" "${current_target}"; do
-  [[ "${target}" =~ ^releases/[0-9a-f]{40}$ ]] || {
+  [[ "${target}" =~ ^releases/[0-9a-f]{40}(-[0-9a-f]{12})?$ ]] || {
     echo "Monitoring release link is outside the release root: ${target}" >&2
     exit 1
   }
@@ -30,14 +30,20 @@ for target in "${previous_target}" "${current_target}"; do
     echo "Monitoring release is invalid: ${release}" >&2
     exit 1
   }
+  release_id="${target#releases/}"
   release_sha="$(jq -r .source_sha "${release}/manifest.json")"
-  [[ "${target}" == "releases/${release_sha}" ]] || {
+  render_config_sha256="$(jq -r '.render_config_sha256 // empty' "${release}/manifest.json")"
+  expected_release_id="${release_sha}"
+  if [[ -n "${render_config_sha256}" ]]; then
+    expected_release_id="${release_sha}-${render_config_sha256:0:12}"
+  fi
+  [[ "${release_id}" == "${expected_release_id}" ]] || {
     echo "Monitoring release manifest does not match its directory: ${release}" >&2
     exit 1
   }
 done
 
-previous_sha="${previous_target#releases/}"
+previous_release_id="${previous_target#releases/}"
 cleanup() {
   rm -f -- "${ASSET_ROOT}/current.next" "${ASSET_ROOT}/previous.next"
 }
@@ -50,4 +56,4 @@ mv -Tf -- "${ASSET_ROOT}/previous.next" "${ASSET_ROOT}/previous"
 trap - EXIT
 
 bash "${START_SCRIPT}"
-echo "Monitoring assets rolled back to ${previous_sha}."
+echo "Monitoring assets rolled back to ${previous_release_id}."

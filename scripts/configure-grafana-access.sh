@@ -3,7 +3,9 @@ set -Eeuo pipefail
 umask 0077
 
 readonly CONFIG_FILE="/etc/catchnexttrading/monitoring.env"
+readonly ASSET_ROOT="/opt/catchnexttrading/monitoring"
 readonly RUNTIME_USER="cnt-auto-deploy"
+readonly SYNC_SCRIPT="/opt/catchnexttrading/runtime/scripts/sync-monitoring-assets.sh"
 readonly START_SCRIPT="/opt/catchnexttrading/runtime/scripts/start-monitoring.sh"
 
 if [[ ${EUID} -ne 0 ]]; then
@@ -56,5 +58,12 @@ chmod 0640 "${temporary}"
 mv -f -- "${temporary}" "${CONFIG_FILE}"
 trap - EXIT
 
+source_sha="$(jq -r '.source_sha // empty' "${ASSET_ROOT}/current/manifest.json")"
+[[ "${source_sha}" =~ ^[0-9a-f]{40}$ ]] || {
+  echo "Current monitoring source SHA is invalid." >&2
+  exit 1
+}
+
+bash "${SYNC_SCRIPT}" "${source_sha}"
 bash "${START_SCRIPT}"
 echo "Grafana bind address configured: http://${bind_address}:13000"

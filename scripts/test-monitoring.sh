@@ -13,10 +13,21 @@ fi
 bash "${RUNTIME_ROOT}/scripts/update-monitoring-storage-metrics.sh"
 
 grafana_bind_address="$(grep -m1 "^GRAFANA_BIND_ADDRESS=" "${CONFIG_ROOT}/monitoring.env" | cut -d= -f2- || true)"
+pmm_bind_address="$(grep -m1 "^PMM_BIND_ADDRESS=" "${CONFIG_ROOT}/monitoring.env" | cut -d= -f2- || true)"
 readonly GRAFANA_URL="http://${grafana_bind_address:-127.0.0.1}:13000"
+readonly PMM_URL="http://${pmm_bind_address:-127.0.0.1}:18081"
 
 curl --fail --silent --show-error "${PROMETHEUS_URL}/-/ready" >/dev/null
 curl --fail --silent --show-error "${GRAFANA_URL}/api/health" | jq --exit-status '.database == "ok"' >/dev/null
+curl --fail --silent --show-error "${PMM_URL}/v1/server/readyz" >/dev/null
+docker exec catchnext-pmm-client /usr/local/percona/pmm/bin/pmm-admin status --wait=10s >/dev/null
+docker exec catchnext-pmm-client /usr/local/percona/pmm/bin/pmm-admin inventory list services --service-type=postgresql --json \
+  | jq --exit-status '.. | objects | select((.service_name? // .serviceName? // .name? // "") == "catchnext-postgres-prod")' >/dev/null
+docker exec \
+  --env QUERY="select (position('pg_stat_statements' in current_setting('shared_preload_libraries')) > 0 and exists (select 1 from pg_extension where extname = 'pg_stat_statements'))::int" \
+  catchnext-postgres sh -ec \
+  'exec psql --no-psqlrc --tuples-only --no-align --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --command "$QUERY"' \
+  | grep -qx 1
 curl --fail --silent --show-error http://127.0.0.1:13100/ready >/dev/null
 curl --fail --silent --show-error http://127.0.0.1:12345/-/healthy >/dev/null
 curl --fail --silent --show-error http://127.0.0.1:19093/-/ready >/dev/null
@@ -37,29 +48,29 @@ core_down="$(curl --fail --silent --show-error \
 storage_metrics="0"
 for _ in {1..30}; do
   storage_metrics="$(curl --fail --silent --show-error \
-    --get --data-urlencode 'query=catchnext_monitoring_storage_bytes{component="loki"}' \
+    --get --data-urlencode 'query=catchnext_monitoring_storage_bytes{component=~"loki|pmm"}' \
     "${PROMETHEUS_URL}/api/v1/query" | jq '.data.result | length')"
-  [[ "${storage_metrics}" == "1" ]] && break
+  [[ "${storage_metrics}" == "2" ]] && break
   sleep 2
 done
-[[ "${storage_metrics}" == "1" ]] || {
-  echo "Loki storage usage metric is unavailable." >&2
+[[ "${storage_metrics}" == "2" ]] || {
+  echo "Monitoring storage usage metrics are unavailable." >&2
   exit 1
 }
 
 storage_metrics_stale="$(curl --fail --silent --show-error \
-  --get --data-urlencode 'query=time() - catchnext_monitoring_storage_metrics_timestamp_seconds{component="loki"} > 120' \
+  --get --data-urlencode 'query=time() - catchnext_monitoring_storage_metrics_timestamp_seconds{component=~"loki|pmm"} > 120' \
   "${PROMETHEUS_URL}/api/v1/query" | jq '.data.result | length')"
 [[ "${storage_metrics_stale}" == "0" ]] || {
-  echo "Loki storage usage metric is stale." >&2
+  echo "Monitoring storage usage metrics are stale." >&2
   exit 1
 }
 
 storage_over_budget="$(curl --fail --silent --show-error \
-  --get --data-urlencode 'query=catchnext_monitoring_storage_bytes{component="loki"} >= catchnext_monitoring_storage_budget_bytes{component="loki"}' \
+  --get --data-urlencode 'query=catchnext_monitoring_storage_bytes{component=~"loki|pmm"} >= catchnext_monitoring_storage_budget_bytes{component=~"loki|pmm"}' \
   "${PROMETHEUS_URL}/api/v1/query" | jq '.data.result | length')"
 [[ "${storage_over_budget}" == "0" ]] || {
-  echo "Loki storage usage reached its 10 GiB operational budget." >&2
+  echo "Monitoring storage usage reached an operational budget." >&2
   exit 1
 }
 

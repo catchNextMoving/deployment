@@ -5,6 +5,7 @@ readonly SOURCE_REPOSITORY="catchNextMoving/main-server"
 readonly DEFAULT_BRANCH="main"
 readonly ASSET_ROOT="${MONITORING_ASSET_ROOT:-/opt/catchnexttrading/monitoring}"
 readonly RENDER_CONFIG="${MONITORING_RENDER_CONFIG:-/opt/catchnexttrading/runtime/monitoring/render.production.json}"
+readonly MONITORING_CONFIG="${MONITORING_CONFIG_FILE:-/etc/catchnexttrading/monitoring.env}"
 readonly RUNTIME_USER="cnt-auto-deploy"
 
 usage() {
@@ -29,6 +30,10 @@ if [[ "${allow_unreleased}" == "true" && "${ASSET_ROOT}" == "/opt/catchnexttradi
 fi
 [[ -s "${RENDER_CONFIG}" ]] || {
   echo "Missing render configuration: ${RENDER_CONFIG}" >&2
+  exit 1
+}
+[[ -s "${MONITORING_CONFIG}" ]] || {
+  echo "Missing monitoring configuration: ${MONITORING_CONFIG}" >&2
   exit 1
 }
 
@@ -59,18 +64,44 @@ if [[ "${allow_unreleased}" != "true" ]]; then
   fi
 fi
 
+env_value() {
+  local key="$1"
+  awk -v key="${key}" 'index($0, key "=") == 1 { print substr($0, length(key) + 2); exit }' \
+    "${MONITORING_CONFIG}"
+}
+
+grafana_bind_address="$(env_value GRAFANA_BIND_ADDRESS)"
+pmm_bind_address="$(env_value PMM_BIND_ADDRESS)"
+grafana_bind_address="${grafana_bind_address:-127.0.0.1}"
+pmm_bind_address="${pmm_bind_address:-127.0.0.1}"
+
+effective_render_config="$(mktemp)"
+temporary_root=""
+staging=""
+cleanup() {
+  rm -f -- "${effective_render_config}"
+  if [[ -n "${temporary_root}" && -d "${temporary_root}" ]]; then
+    rm -rf -- "${temporary_root}"
+  fi
+  if [[ -n "${staging}" && -d "${staging}" ]]; then
+    rm -rf -- "${staging}"
+  fi
+}
+trap cleanup EXIT
+
+jq \
+  --arg grafana_url "http://${grafana_bind_address}:13000" \
+  --arg pmm_url "http://${pmm_bind_address}:18081" \
+  '.GRAFANA_URL = $grafana_url | .PMM_URL = $pmm_url' \
+  "${RENDER_CONFIG}" > "${effective_render_config}"
+render_config_sha256="$(sha256sum "${effective_render_config}" | awk '{print $1}')"
+release_id="${source_sha}-${render_config_sha256:0:12}"
+
 install -d -m 0750 "${ASSET_ROOT}" "${ASSET_ROOT}/releases"
-release="${ASSET_ROOT}/releases/${source_sha}"
+release="${ASSET_ROOT}/releases/${release_id}"
 if [[ ! -d "${release}" ]]; then
   temporary_root="$(mktemp -d)"
-  staging="$(mktemp -d "${ASSET_ROOT}/releases/.${source_sha}.staging.XXXXXX")"
-  cleanup() {
-    rm -rf -- "${temporary_root}"
-    if [[ -n "${staging:-}" && -d "${staging}" ]]; then
-      rm -rf -- "${staging}"
-    fi
-  }
-  trap cleanup EXIT
+  staging="$(mktemp -d "${ASSET_ROOT}/releases/.${release_id}.staging.XXXXXX")"
 
   gh_as_calling_user api \
     -H 'Accept: application/vnd.github+json' \
@@ -85,7 +116,7 @@ if [[ ! -d "${release}" ]]; then
   }
 
   python3 "${source_root}/monitoring/render.py" \
-    --config "${RENDER_CONFIG}" \
+    --config "${effective_render_config}" \
     --output "${staging}" \
     --components grafana alerts
   install -d -m 0750 "${staging}/postgres"
@@ -97,34 +128,39 @@ if [[ ! -d "${release}" ]]; then
   jq -n \
     --arg repository "${SOURCE_REPOSITORY}" \
     --arg source_sha "${source_sha}" \
+    --arg render_config_sha256 "${render_config_sha256}" \
     --arg rendered_at "$(date --iso-8601=seconds)" \
-    '{source_repository:$repository,source_sha:$source_sha,rendered_at:$rendered_at}' \
+    '{source_repository:$repository,source_sha:$source_sha,render_config_sha256:$render_config_sha256,rendered_at:$rendered_at}' \
     > "${staging}/manifest.json"
 
   chmod -R a=rX,u+w "${staging}"
   mv -- "${staging}" "${release}"
   staging=""
-  trap - EXIT
   rm -rf -- "${temporary_root}"
+  temporary_root=""
 fi
 
 [[ "$(jq -r .source_sha "${release}/manifest.json")" == "${source_sha}" ]] || {
   echo "Existing monitoring release manifest is invalid: ${release}" >&2
   exit 1
 }
+[[ "$(jq -r .render_config_sha256 "${release}/manifest.json")" == "${render_config_sha256}" ]] || {
+  echo "Existing monitoring render configuration is invalid: ${release}" >&2
+  exit 1
+}
 
 old_target=""
 if [[ -L "${ASSET_ROOT}/current" ]]; then
   old_target="$(readlink "${ASSET_ROOT}/current")"
-  [[ "${old_target}" =~ ^releases/[0-9a-f]{40}$ && -d "${ASSET_ROOT}/${old_target}" ]] || {
+  [[ "${old_target}" =~ ^releases/[0-9a-f]{40}(-[0-9a-f]{12})?$ && -d "${ASSET_ROOT}/${old_target}" ]] || {
     echo "Current monitoring release link is invalid: ${old_target}" >&2
     exit 1
   }
 fi
 rm -f -- "${ASSET_ROOT}/current.next"
-ln -s "releases/${source_sha}" "${ASSET_ROOT}/current.next"
+ln -s "releases/${release_id}" "${ASSET_ROOT}/current.next"
 mv -Tf -- "${ASSET_ROOT}/current.next" "${ASSET_ROOT}/current"
-if [[ -n "${old_target}" && "${old_target}" != "releases/${source_sha}" ]]; then
+if [[ -n "${old_target}" && "${old_target}" != "releases/${release_id}" ]]; then
   rm -f -- "${ASSET_ROOT}/previous"
   ln -s "${old_target}" "${ASSET_ROOT}/previous"
 fi
@@ -135,4 +171,7 @@ if id "${RUNTIME_USER}" >/dev/null 2>&1 && [[ ${EUID} -eq 0 ]]; then
   [[ ! -L "${ASSET_ROOT}/previous" ]] || chown -h "${RUNTIME_USER}:${RUNTIME_USER}" "${ASSET_ROOT}/previous"
 fi
 
-echo "Monitoring assets selected: ${SOURCE_REPOSITORY}@${source_sha}"
+trap - EXIT
+rm -f -- "${effective_render_config}"
+
+echo "Monitoring assets selected: ${SOURCE_REPOSITORY}@${source_sha} (${render_config_sha256:0:12})"

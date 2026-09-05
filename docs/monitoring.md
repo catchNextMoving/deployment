@@ -1,7 +1,7 @@
 # 운영 모니터링
 
-중앙 배포 저장소는 운영 Prometheus·Grafana·Loki·Alloy·Alertmanager와 PostgreSQL·Redis·호스트
-exporter를 실행한다. 애플리케이션 대시보드와 Prometheus 알림 규칙은 중앙에 복제하지 않고
+중앙 배포 저장소는 운영 Prometheus·Grafana·Loki·Alloy·Alertmanager·PMM과 PostgreSQL·Redis·호스트
+exporter를 상시 실행한다. 애플리케이션 대시보드와 Prometheus 알림 규칙은 중앙에 복제하지 않고
 `catchNextMoving/main-server`의 검증된 40자 commit SHA에서 받아 환경 값을 렌더링한다.
 
 검색 서버 저장소의 구현은 중앙 배포 범위가 아니다. 검색 수집은 기본 비활성 상태이며 검색 서버가
@@ -11,7 +11,7 @@ exporter를 실행한다. 애플리케이션 대시보드와 Prometheus 알림 �
 
 - `/etc/catchnexttrading/monitoring.env`: 이미지 버전, 보관 정책과 운영 비밀 값
 - `/etc/catchnexttrading/monitoring/`: Prometheus가 읽는 API·검색 메트릭 비밀번호 파일
-- `/opt/catchnexttrading/monitoring/releases/<source_sha>`: 렌더링한 불변 대시보드·알림 원본
+- `/opt/catchnexttrading/monitoring/releases/<source_sha>-<render_config_hash>`: 소스와 접근 주소가 고정된 불변 대시보드·알림 원본
 - `/opt/catchnexttrading/monitoring/current`: 현재 선택한 원본
 - `/opt/catchnexttrading/monitoring/previous`: 즉시 되돌릴 이전 원본
 - `/opt/catchnexttrading/state/monitoring/targets`: 실행 중인 Blue/Green 수집 대상
@@ -22,6 +22,7 @@ Prometheus·Loki·Alloy·Alertmanager는 호스트 loopback에만 연다. Grafan
 | 화면 | 호스트 주소 |
 |---|---|
 | Grafana | `http://<GRAFANA_BIND_ADDRESS>:13000` |
+| PMM | `http://<PMM_BIND_ADDRESS>:18081` |
 | Prometheus | `http://127.0.0.1:19090` |
 | Loki readiness | `http://127.0.0.1:13100/ready` |
 | Alloy health | `http://127.0.0.1:12345/-/healthy` |
@@ -42,18 +43,33 @@ sudo bash /opt/catchnexttrading/runtime/scripts/configure-grafana-access.sh 172.
 `0.0.0.0`이나 공인 IP를 지정하는 것은 안 된다. loopback 전용으로 되돌릴 때는 같은 스크립트에
 `127.0.0.1`을 전달한다.
 
+### PMM 내부망 직접 접속
+
+PMM은 데이터베이스 성능 이력을 연속으로 수집해야 하므로 Grafana와 함께 상시 실행한다. 신뢰하는
+내부망에서만 PMM 화면을 열고, 서버의 사설 IPv4 주소를 지정한다.
+
+```bash
+sudo bash /opt/catchnexttrading/runtime/scripts/configure-pmm-access.sh 172.30.1.200
+```
+
+적용 후 같은 내부망에서는 `http://172.30.1.200:18081`로 접속한다. 초기 사용자는 `admin`이고 비밀번호는
+root 전용 `/etc/catchnexttrading/monitoring.env`의 `PMM_ADMIN_PASSWORD`다. PMM Client는 화면용 HTTP
+포트가 아니라 Docker 내부 HTTPS `pmm-server:8443`으로 통신한다. `0.0.0.0`, 공인 IP 및 공유기 포트
+포워딩은 허용하지 않는다.
+
 ## 보관과 용량 정책
 
 | 데이터 | 정책 |
 |---|---|
 | Prometheus 메트릭 | 최대 30일 또는 10GB 중 먼저 도달한 기준 |
 | Loki 애플리케이션 로그 | 14일 보관, 10GiB 운영 예산 |
+| PMM 메트릭·Query Analytics | 30일 보관, 15초 기본 수집, 10GiB 운영 예산 |
 | Docker 원본 로그 | 컨테이너당 20MB 파일 5개, 최대 약 100MB |
 | Alertmanager silence·notification 상태 | 5일 |
 
-Loki의 filesystem 저장소는 디스크 사용량을 기준으로 데이터를 삭제하지 않는다. 중앙 타이머가 실제 Loki
-볼륨 크기를 5분마다 측정해 node-exporter textfile metric으로 노출하며, 8GiB부터 warning, 10GiB부터
-critical 알림을 발생시킨다. 용량 도달 시 데이터를 임의 삭제하지 않고 로그 폭주 원인과 compactor의 14일
+Loki의 filesystem 저장소는 디스크 사용량을 기준으로 데이터를 삭제하지 않는다. 중앙 타이머가 실제 Loki와
+PMM 볼륨 크기를 5분마다 측정해 node-exporter textfile metric으로 노출한다. Loki는 8GiB부터 warning,
+10GiB부터 critical, PMM은 8GiB부터 warning, 10GiB부터 critical 알림을 발생시킨다. 용량 도달 시 데이터를 임의 삭제하지 않고 로그 폭주 원인과 compactor의 14일
 retention 동작을 먼저 확인한다. 운영에서는 `DEBUG`와 `TRACE` 로그를 Loki에 보내지 않는다.
 
 메트릭·로그 원본은 운영 복구 백업 대상이 아니다. 대시보드·알림·설정은 Git과 메인 서버 source SHA에서
@@ -67,13 +83,17 @@ retention 동작을 먼저 확인한다. 운영에서는 `DEBUG`와 `TRACE` 로�
 ```bash
 sudo bash /home/wcwdfu/deployment/scripts/bootstrap-monitoring.sh
 sudo bash /opt/catchnexttrading/runtime/scripts/sync-monitoring-assets.sh <main-server-source-sha>
-sudo bash /opt/catchnexttrading/runtime/scripts/start-monitoring.sh
+sudo bash /opt/catchnexttrading/runtime/scripts/enable-pmm-postgres-query-analytics.sh
+sudo bash /opt/catchnexttrading/runtime/scripts/configure-pmm-access.sh 172.30.1.200
 sudo bash /opt/catchnexttrading/runtime/scripts/test-monitoring.sh
 ```
 
 bootstrap은 기존 `/etc/catchnexttrading/weasel.env`에 운영 메트릭 활성화 값과 무작위 비밀번호를
 원자적으로 기록한다. 기존 API 컨테이너는 변경하지 않으며 다음 API 배포부터 적용된다.
-`start-monitoring.sh`는 최소 권한 `weasel_monitor` DB 계정을 생성·갱신하고 모니터링 컨테이너만 기동한다.
+`enable-pmm-postgres-query-analytics.sh`는 `pg_stat_statements`를 preload하기 위해 PostgreSQL을 한 번
+재시작하므로 짧은 DB 중단을 전제로 실행한다. 실제 쿼리 값 예시는 수집하지 않는다.
+`start-monitoring.sh`는 최소 권한 `weasel_monitor` DB 계정을 생성·갱신하고 PMM 서버·클라이언트를 포함한
+모니터링 컨테이너를 기동한 뒤 운영 PostgreSQL 등록까지 검증한다.
 
 메인 서버 SHA를 바꿀 때는 `sync-monitoring-assets.sh`로 새 release를 먼저 생성한 뒤
 `start-monitoring.sh`를 다시 실행한다. 생성 실패 시 `current`는 바뀌지 않는다. 적용 후 문제가 있으면
@@ -109,6 +129,6 @@ API와 배치는 운영 표준 출력의 Logstash JSON을 Docker `json-file`로 
 
 - Alertmanager의 외부 수신처와 관련 secret
 - Grafana를 외부 도메인으로 제공할지 여부와 접근 인증 방식
-- PMM 3.7.1 추가 기동 여부. 로컬 검증 구성은 약 4.5GiB를 추가 사용하므로 기본 스택에 포함하지 않는다.
-- PostgreSQL jsonlog·`pg_stat_statements` 적용과 DB 재시작 시점
+- PostgreSQL jsonlog 적용과 재시작 시점
+- PMM 내부망 HTTP 대신 신뢰 인증서가 적용된 HTTPS를 사용할지 여부
 - 보관 기간을 늘리기 전 실제 Prometheus·Loki 디스크 증가량 검토
