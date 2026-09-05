@@ -16,7 +16,7 @@ for file in infra.env monitoring.env; do
     exit 1
   }
 done
-docker inspect "${POSTGRES_CONTAINER}" >/dev/null 2>&1 || {
+[[ "$(docker inspect "${POSTGRES_CONTAINER}" --format '{{.State.Running}}' 2>/dev/null || true)" == "true" ]] || {
   echo "PostgreSQL container is not running." >&2
   exit 1
 }

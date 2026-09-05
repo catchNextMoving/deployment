@@ -23,6 +23,10 @@ fi
   echo "Invalid source SHA: ${source_sha}" >&2
   exit 2
 }
+if [[ "${allow_unreleased}" == "true" && "${ASSET_ROOT}" == "/opt/catchnexttrading/monitoring" ]]; then
+  echo "--allow-unreleased is forbidden for the production monitoring asset root." >&2
+  exit 1
+fi
 [[ -s "${RENDER_CONFIG}" ]] || {
   echo "Missing render configuration: ${RENDER_CONFIG}" >&2
   exit 1
@@ -72,7 +76,8 @@ if [[ ! -d "${release}" ]]; then
     -H 'Accept: application/vnd.github+json' \
     "repos/${SOURCE_REPOSITORY}/tarball/${source_sha}" > "${temporary_root}/source.tar.gz"
   mkdir "${temporary_root}/source"
-  tar --extract --gzip --file "${temporary_root}/source.tar.gz" --directory "${temporary_root}/source"
+  tar --extract --gzip --no-same-owner --no-same-permissions \
+    --file "${temporary_root}/source.tar.gz" --directory "${temporary_root}/source"
   source_root="$(find "${temporary_root}/source" -mindepth 1 -maxdepth 1 -type d -print -quit)"
   [[ -n "${source_root}" && -s "${source_root}/monitoring/render.py" ]] || {
     echo "Downloaded commit does not contain the monitoring renderer." >&2
@@ -111,6 +116,10 @@ fi
 old_target=""
 if [[ -L "${ASSET_ROOT}/current" ]]; then
   old_target="$(readlink "${ASSET_ROOT}/current")"
+  [[ "${old_target}" =~ ^releases/[0-9a-f]{40}$ && -d "${ASSET_ROOT}/${old_target}" ]] || {
+    echo "Current monitoring release link is invalid: ${old_target}" >&2
+    exit 1
+  }
 fi
 rm -f -- "${ASSET_ROOT}/current.next"
 ln -s "releases/${source_sha}" "${ASSET_ROOT}/current.next"

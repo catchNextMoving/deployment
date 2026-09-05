@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 0077
 
 REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly REPOSITORY_ROOT
@@ -35,15 +36,22 @@ set_env_value() {
   local value="$2"
   local file="$3"
   local temporary
-  temporary="$(mktemp)"
-  awk -v key="${key}" -v value="${value}" '
+  temporary="$(mktemp "${file}.tmp.XXXXXX")"
+  if ! awk -v key="${key}" -v value="${value}" '
     BEGIN { found = 0 }
     index($0, key "=") == 1 { print key "=" value; found = 1; next }
     { print }
     END { if (!found) print key "=" value }
-  ' "${file}" > "${temporary}"
-  install -o root -g "${RUNNER_USER}" -m 0640 "${temporary}" "${file}"
-  rm -f -- "${temporary}"
+  ' "${file}" > "${temporary}"; then
+    rm -f -- "${temporary}"
+    return 1
+  fi
+  if ! chown root:"${RUNNER_USER}" "${temporary}" ||
+    ! chmod 0640 "${temporary}" ||
+    ! mv -f -- "${temporary}" "${file}"; then
+    rm -f -- "${temporary}"
+    return 1
+  fi
 }
 
 runner_gid="$(id -g "${RUNNER_USER}")"
@@ -58,16 +66,23 @@ if [[ ! -s "${CONFIG_ROOT}/monitoring.env" ]]; then
   postgres_monitor_password="$(openssl rand -hex 32)"
   weasel_monitoring_password="$(openssl rand -hex 32)"
   search_monitoring_password="$(openssl rand -hex 32)"
-  temporary="$(mktemp)"
-  sed \
+  temporary="$(mktemp "${CONFIG_ROOT}/monitoring.env.tmp.XXXXXX")"
+  if ! sed \
     -e "s|^GRAFANA_ADMIN_PASSWORD=.*|GRAFANA_ADMIN_PASSWORD=${grafana_password}|" \
     -e "s|^POSTGRES_MONITOR_PASSWORD=.*|POSTGRES_MONITOR_PASSWORD=${postgres_monitor_password}|" \
     -e "s|^MONITORING_GID=.*|MONITORING_GID=${runner_gid}|" \
     -e "s|^WEASEL_MONITORING_PASSWORD=.*|WEASEL_MONITORING_PASSWORD=${weasel_monitoring_password}|" \
     -e "s|^SEARCH_MONITORING_PASSWORD=.*|SEARCH_MONITORING_PASSWORD=${search_monitoring_password}|" \
-    "${REPOSITORY_ROOT}/config/monitoring.env.example" > "${temporary}"
-  install -o root -g "${RUNNER_USER}" -m 0640 "${temporary}" "${CONFIG_ROOT}/monitoring.env"
-  rm -f -- "${temporary}"
+    "${REPOSITORY_ROOT}/config/monitoring.env.example" > "${temporary}"; then
+    rm -f -- "${temporary}"
+    exit 1
+  fi
+  if ! chown root:"${RUNNER_USER}" "${temporary}" ||
+    ! chmod 0640 "${temporary}" ||
+    ! mv -f -- "${temporary}" "${CONFIG_ROOT}/monitoring.env"; then
+    rm -f -- "${temporary}"
+    exit 1
+  fi
 fi
 
 weasel_monitoring_password="$(env_value WEASEL_MONITORING_PASSWORD "${CONFIG_ROOT}/monitoring.env")"
@@ -75,7 +90,14 @@ search_monitoring_password="$(env_value SEARCH_MONITORING_PASSWORD "${CONFIG_ROO
 loki_storage_budget_bytes="$(env_value LOKI_STORAGE_BUDGET_BYTES "${CONFIG_ROOT}/monitoring.env")"
 if [[ -z "${loki_storage_budget_bytes}" ]]; then
   set_env_value LOKI_STORAGE_BUDGET_BYTES 10737418240 "${CONFIG_ROOT}/monitoring.env"
+  loki_storage_budget_bytes=10737418240
 fi
+[[ "${loki_storage_budget_bytes}" =~ ^[1-9][0-9]*$ ]] || {
+  echo "LOKI_STORAGE_BUDGET_BYTES must be a positive integer." >&2
+  exit 1
+}
+set_env_value MONITORING_GID "${runner_gid}" "${CONFIG_ROOT}/monitoring.env"
+
 [[ -n "${weasel_monitoring_password}" && -n "${search_monitoring_password}" ]] || {
   echo "Monitoring passwords are missing from ${CONFIG_ROOT}/monitoring.env" >&2
   exit 1

@@ -5,6 +5,11 @@ readonly RUNTIME_ROOT="/opt/catchnexttrading/runtime"
 readonly CONFIG_ROOT="/etc/catchnexttrading"
 readonly STATE_ROOT="/opt/catchnexttrading/state"
 
+if [[ ${EUID} -ne 0 ]]; then
+  echo "Run with sudo: sudo bash $0" >&2
+  exit 1
+fi
+
 for file in infra.env monitoring.env; do
   [[ -s "${CONFIG_ROOT}/${file}" ]] || {
     echo "Missing configuration: ${CONFIG_ROOT}/${file}" >&2

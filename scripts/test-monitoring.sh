@@ -4,6 +4,11 @@ set -Eeuo pipefail
 readonly PROMETHEUS_URL="http://127.0.0.1:19090"
 readonly RUNTIME_ROOT="/opt/catchnexttrading/runtime"
 
+if [[ ${EUID} -ne 0 ]]; then
+  echo "Run with sudo: sudo bash $0" >&2
+  exit 1
+fi
+
 bash "${RUNTIME_ROOT}/scripts/update-monitoring-storage-metrics.sh"
 
 curl --fail --silent --show-error "${PROMETHEUS_URL}/-/ready" >/dev/null
@@ -34,6 +39,14 @@ for _ in {1..30}; do
 done
 [[ "${storage_metrics}" == "1" ]] || {
   echo "Loki storage usage metric is unavailable." >&2
+  exit 1
+}
+
+storage_metrics_stale="$(curl --fail --silent --show-error \
+  --get --data-urlencode 'query=time() - catchnext_monitoring_storage_metrics_timestamp_seconds{component="loki"} > 120' \
+  "${PROMETHEUS_URL}/api/v1/query" | jq '.data.result | length')"
+[[ "${storage_metrics_stale}" == "0" ]] || {
+  echo "Loki storage usage metric is stale." >&2
   exit 1
 }
 

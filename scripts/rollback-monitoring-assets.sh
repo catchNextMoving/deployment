@@ -1,30 +1,53 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-readonly ASSET_ROOT="/opt/catchnexttrading/monitoring"
+readonly ASSET_ROOT="${MONITORING_ASSET_ROOT:-/opt/catchnexttrading/monitoring}"
+readonly START_SCRIPT="${MONITORING_START_SCRIPT:-/opt/catchnexttrading/runtime/scripts/start-monitoring.sh}"
 
-[[ -L "${ASSET_ROOT}/previous" ]] || {
-  echo "No previous monitoring asset release is recorded." >&2
+if [[ ${EUID} -ne 0 ]] && {
+  [[ -z "${MONITORING_ASSET_ROOT:-}" ]] ||
+    [[ -z "${MONITORING_START_SCRIPT:-}" ]]
+}; then
+  echo "Run with sudo: sudo bash $0" >&2
   exit 1
-}
+fi
+for link in current previous; do
+  [[ -L "${ASSET_ROOT}/${link}" ]] || {
+    echo "Monitoring ${link} release link is missing." >&2
+    exit 1
+  }
+done
+
 previous_target="$(readlink "${ASSET_ROOT}/previous")"
-previous_release="${ASSET_ROOT}/${previous_target}"
-[[ -d "${previous_release}" && -s "${previous_release}/manifest.json" ]] || {
-  echo "Previous monitoring release is invalid: ${previous_release}" >&2
-  exit 1
-}
-previous_sha="$(jq -r .source_sha "${previous_release}/manifest.json")"
-[[ "${previous_sha}" =~ ^[0-9a-f]{40}$ ]] || {
-  echo "Previous monitoring source SHA is invalid." >&2
-  exit 1
-}
-
 current_target="$(readlink "${ASSET_ROOT}/current")"
-rm -f -- "${ASSET_ROOT}/current.next" "${ASSET_ROOT}/previous.next"
+for target in "${previous_target}" "${current_target}"; do
+  [[ "${target}" =~ ^releases/[0-9a-f]{40}$ ]] || {
+    echo "Monitoring release link is outside the release root: ${target}" >&2
+    exit 1
+  }
+  release="${ASSET_ROOT}/${target}"
+  [[ -d "${release}" && -s "${release}/manifest.json" ]] || {
+    echo "Monitoring release is invalid: ${release}" >&2
+    exit 1
+  }
+  release_sha="$(jq -r .source_sha "${release}/manifest.json")"
+  [[ "${target}" == "releases/${release_sha}" ]] || {
+    echo "Monitoring release manifest does not match its directory: ${release}" >&2
+    exit 1
+  }
+done
+
+previous_sha="${previous_target#releases/}"
+cleanup() {
+  rm -f -- "${ASSET_ROOT}/current.next" "${ASSET_ROOT}/previous.next"
+}
+trap cleanup EXIT
+cleanup
 ln -s "${previous_target}" "${ASSET_ROOT}/current.next"
 ln -s "${current_target}" "${ASSET_ROOT}/previous.next"
 mv -Tf -- "${ASSET_ROOT}/current.next" "${ASSET_ROOT}/current"
 mv -Tf -- "${ASSET_ROOT}/previous.next" "${ASSET_ROOT}/previous"
+trap - EXIT
 
-bash /opt/catchnexttrading/runtime/scripts/start-monitoring.sh
+bash "${START_SCRIPT}"
 echo "Monitoring assets rolled back to ${previous_sha}."
