@@ -50,5 +50,7 @@ sudo bash /home/wcwdfu/deployment/scripts/enable-deployment.sh
 허용하는 HTTP 준비 설정을 선택합니다. 자동 일일 배치 timer는 실행 시각을 확정하기 전까지 활성화하지
 않습니다.
 
+운영 모니터링 설치와 버전 전환은 [운영 모니터링](docs/monitoring.md)을 따릅니다.
+
 자세한 연결 순서와 운영 방법은 [운영 준비 절차](docs/operations.md), 설계 원칙은
 [배포 아키텍처](docs/deployment-architecture.md)를 참고합니다.

@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: CatchNextTrading production
+    orgId: 1
+    folder: CatchNextTrading Production
+    type: file
+    updateIntervalSeconds: 30
+    disableDeletion: false
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

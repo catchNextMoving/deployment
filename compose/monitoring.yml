@@ -1,0 +1,159 @@
+name: catchnext-monitoring
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 20m
+      max-file: "5"
+  networks:
+    - internal
+
+services:
+  prometheus:
+    <<: *service
+    image: ${PROMETHEUS_IMAGE:?PROMETHEUS_IMAGE is required}
+    container_name: catchnext-prometheus
+    user: "65534:${MONITORING_GID:?MONITORING_GID is required}"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-30d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-10GB}
+      - --web.enable-lifecycle
+    ports:
+      - "127.0.0.1:19090:9090"
+    volumes:
+      - ../monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - /opt/catchnexttrading/monitoring/current/prometheus/alerts.yml:/etc/prometheus/rules/alerts.yml:ro
+      - ../monitoring/prometheus/platform-alerts.yml:/etc/prometheus/rules/platform-alerts.yml:ro
+      - /opt/catchnexttrading/state/monitoring/targets:/etc/prometheus/targets:ro
+      - /etc/catchnexttrading/monitoring:/run/monitoring-secrets:ro
+      - prometheus-data:/prometheus
+    mem_limit: 2g
+
+  grafana:
+    <<: *service
+    image: ${GRAFANA_IMAGE:?GRAFANA_IMAGE is required}
+    container_name: catchnext-grafana
+    ports:
+      - "127.0.0.1:13000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SERVER_ROOT_URL: http://127.0.0.1:13000
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/overview.json
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ../monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - /opt/catchnexttrading/monitoring/current/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+      - loki
+    mem_limit: 768m
+
+  loki:
+    <<: *service
+    image: ${LOKI_IMAGE:?LOKI_IMAGE is required}
+    container_name: catchnext-loki
+    command: ["-config.file=/etc/loki/config.yml"]
+    ports:
+      - "127.0.0.1:13100:3100"
+    volumes:
+      - ../monitoring/loki/config.yml:/etc/loki/config.yml:ro
+      - loki-data:/loki
+    mem_limit: 1g
+
+  alloy:
+    <<: *service
+    image: ${ALLOY_IMAGE:?ALLOY_IMAGE is required}
+    container_name: catchnext-alloy
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy
+      - /etc/alloy/config.alloy
+    volumes:
+      - ../monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - alloy-data:/var/lib/alloy
+    depends_on:
+      - loki
+    mem_limit: 512m
+
+  alertmanager:
+    <<: *service
+    image: ${ALERTMANAGER_IMAGE:?ALERTMANAGER_IMAGE is required}
+    container_name: catchnext-alertmanager
+    command:
+      - --config.file=/etc/alertmanager/config.yml
+      - --storage.path=/alertmanager
+      - --data.retention=120h
+    ports:
+      - "127.0.0.1:19093:9093"
+    volumes:
+      - ../monitoring/alertmanager/config.yml:/etc/alertmanager/config.yml:ro
+      - alertmanager-data:/alertmanager
+    mem_limit: 256m
+
+  postgres-exporter:
+    <<: *service
+    image: ${POSTGRES_EXPORTER_IMAGE:?POSTGRES_EXPORTER_IMAGE is required}
+    container_name: catchnext-postgres-exporter
+    command: ["--no-collector.database", "--extend.query-path=/etc/postgres-exporter/queries.yml"]
+    environment:
+      DATA_SOURCE_URI: postgres:5432/postgres?sslmode=disable
+      DATA_SOURCE_USER: weasel_monitor
+      DATA_SOURCE_PASS: ${POSTGRES_MONITOR_PASSWORD:?POSTGRES_MONITOR_PASSWORD is required}
+    volumes:
+      - /opt/catchnexttrading/monitoring/current/postgres/queries.yml:/etc/postgres-exporter/queries.yml:ro
+    mem_limit: 256m
+
+  redis-session-exporter:
+    <<: *service
+    image: ${REDIS_EXPORTER_IMAGE:?REDIS_EXPORTER_IMAGE is required}
+    container_name: catchnext-session-redis-exporter
+    environment:
+      REDIS_ADDR: redis://session-redis:6379
+      REDIS_PASSWORD: ${SESSION_REDIS_PASSWORD:?SESSION_REDIS_PASSWORD is required}
+    mem_limit: 192m
+
+  redis-search-exporter:
+    <<: *service
+    image: ${REDIS_EXPORTER_IMAGE:?REDIS_EXPORTER_IMAGE is required}
+    container_name: catchnext-search-redis-exporter
+    environment:
+      REDIS_ADDR: redis://search-redis:6379
+      REDIS_PASSWORD: ${SEARCH_REDIS_PASSWORD:?SEARCH_REDIS_PASSWORD is required}
+    mem_limit: 192m
+
+  node-exporter:
+    <<: *service
+    image: ${NODE_EXPORTER_IMAGE:?NODE_EXPORTER_IMAGE is required}
+    container_name: catchnext-node-exporter
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|var/lib/containers/storage/.+)($|/)
+      - --collector.textfile.directory=/var/lib/node-exporter/textfile
+    pid: host
+    volumes:
+      - /:/host:ro,rslave
+      - /opt/catchnexttrading/state/monitoring/textfile:/var/lib/node-exporter/textfile:ro
+    mem_limit: 192m
+
+volumes:
+  prometheus-data:
+  grafana-data:
+  loki-data:
+  alloy-data:
+  alertmanager-data:
+
+networks:
+  internal:
+    name: catchnext-internal
+    external: true

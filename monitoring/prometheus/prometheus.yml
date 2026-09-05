@@ -1,0 +1,82 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+  external_labels:
+    environment: prod
+
+rule_files:
+  - /etc/prometheus/rules/alerts.yml
+  - /etc/prometheus/rules/platform-alerts.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [prometheus:9090]
+        labels:
+          environment: prod
+          instance: catchnext-prometheus
+
+  - job_name: weasel-api
+    metrics_path: /actuator/prometheus
+    basic_auth:
+      username: prometheus
+      password_file: /run/monitoring-secrets/weasel-password
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/weasel-api.json]
+        refresh_interval: 10s
+
+  - job_name: search-engine
+    metrics_path: /metrics
+    basic_auth:
+      username: prometheus
+      password_file: /run/monitoring-secrets/search-password
+    file_sd_configs:
+      - files: [/etc/prometheus/targets/search-engine.json]
+        refresh_interval: 10s
+
+  - job_name: postgres
+    static_configs:
+      - targets: [postgres-exporter:9187]
+        labels:
+          environment: prod
+          instance: catchnext-postgres
+
+  - job_name: redis
+    static_configs:
+      - targets: [redis-session-exporter:9121]
+        labels:
+          service: redis-session
+          environment: prod
+          instance: catchnext-session-redis
+      - targets: [redis-search-exporter:9121]
+        labels:
+          service: redis-search
+          environment: prod
+          instance: catchnext-search-redis
+
+  - job_name: loki
+    static_configs:
+      - targets: [loki:3100]
+        labels:
+          environment: prod
+          instance: catchnext-loki
+
+  - job_name: alloy
+    static_configs:
+      - targets: [alloy:12345]
+        labels:
+          environment: prod
+          instance: catchnext-alloy
+
+  - job_name: node
+    static_configs:
+      - targets: [node-exporter:9100]
+        labels:
+          environment: prod
+          instance: catchnext-host

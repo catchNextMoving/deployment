@@ -1,0 +1,73 @@
+logging {
+	level  = "info"
+	format = "logfmt"
+}
+
+local.file_match "docker_json_logs" {
+	path_targets = [{
+		__path__    = "/var/lib/docker/containers/*/*-json.log",
+		environment = "prod",
+	}]
+}
+
+loki.source.file "docker_json_logs" {
+	targets       = local.file_match.docker_json_logs.targets
+	forward_to    = [loki.process.application_json.receiver]
+	tail_from_end = true
+}
+
+loki.process "application_json" {
+	forward_to = [loki.write.default.receiver]
+
+	stage.json {
+		expressions = {
+			output = "log",
+		}
+	}
+
+	stage.output {
+		source = "output"
+	}
+
+	stage.json {
+		expressions = {
+			timestamp       = "@timestamp",
+			level           = "level",
+			service         = "service",
+			instance        = "instance",
+			deployment_slot = "deployment_slot",
+		}
+	}
+
+	stage.drop {
+		source              = "service"
+		expression          = "^$"
+		drop_counter_reason = "unstructured_container_log"
+	}
+
+	stage.drop {
+		source              = "level"
+		expression          = "(?i)^(debug|trace)$"
+		drop_counter_reason = "production_verbose_log"
+	}
+
+	stage.timestamp {
+		source = "timestamp"
+		format = "RFC3339Nano"
+	}
+
+	stage.labels {
+		values = {
+			level           = "",
+			service         = "",
+			instance        = "",
+			deployment_slot = "",
+		}
+	}
+}
+
+loki.write "default" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

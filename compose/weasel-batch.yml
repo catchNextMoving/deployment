@@ -6,12 +6,20 @@ services:
       - /etc/catchnexttrading/weasel.env
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      MONITORING_ENVIRONMENT: prod
+      MONITORING_INSTANCE: weasel-batch
+      DEPLOYMENT_SLOT: single
     volumes:
       - /opt/catchnexttrading/data/binance:/data/binance
     networks:
       - internal
     labels:
       io.catchnexttrading.role: one-shot-batch
+    logging:
+      driver: json-file
+      options:
+        max-size: 20m
+        max-file: "5"
     restart: "no"
 
 networks:

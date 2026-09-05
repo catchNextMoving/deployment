@@ -1,0 +1,12 @@
+[Unit]
+Description=Measure CatchNextTrading monitoring storage every five minutes
+
+[Timer]
+OnBootSec=2m
+OnUnitActiveSec=5m
+AccuracySec=30s
+Persistent=true
+Unit=catchnext-monitoring-storage-metrics.service
+
+[Install]
+WantedBy=timers.target

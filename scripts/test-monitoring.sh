@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+readonly PROMETHEUS_URL="http://127.0.0.1:19090"
+readonly RUNTIME_ROOT="/opt/catchnexttrading/runtime"
+
+if [[ ${EUID} -ne 0 ]]; then
+  echo "Run with sudo: sudo bash $0" >&2
+  exit 1
+fi
+
+bash "${RUNTIME_ROOT}/scripts/update-monitoring-storage-metrics.sh"
+
+curl --fail --silent --show-error "${PROMETHEUS_URL}/-/ready" >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:13000/api/health | jq --exit-status '.database == "ok"' >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:13100/ready >/dev/null
+curl --fail --silent --show-error http://127.0.0.1:19093/-/ready >/dev/null
+
+curl --fail --silent --show-error "${PROMETHEUS_URL}/api/v1/status/config" \
+  | jq --exit-status '.status == "success"' >/dev/null
+curl --fail --silent --show-error "${PROMETHEUS_URL}/api/v1/rules" \
+  | jq --exit-status '.status == "success" and ([.data.groups[].rules[]] | length > 0)' >/dev/null
+
+core_down="$(curl --fail --silent --show-error \
+  --get --data-urlencode 'query=up{job=~"prometheus|postgres|redis|loki|alloy|node"} != 1' \
+  "${PROMETHEUS_URL}/api/v1/query" | jq '.data.result | length')"
+[[ "${core_down}" == "0" ]] || {
+  echo "One or more core monitoring targets are down." >&2
+  exit 1
+}
+
+storage_metrics="0"
+for _ in {1..30}; do
+  storage_metrics="$(curl --fail --silent --show-error \
+    --get --data-urlencode 'query=catchnext_monitoring_storage_bytes{component="loki"}' \
+    "${PROMETHEUS_URL}/api/v1/query" | jq '.data.result | length')"
+  [[ "${storage_metrics}" == "1" ]] && break
+  sleep 2
+done
+[[ "${storage_metrics}" == "1" ]] || {
+  echo "Loki storage usage metric is unavailable." >&2
+  exit 1
+}
+
+storage_metrics_stale="$(curl --fail --silent --show-error \
+  --get --data-urlencode 'query=time() - catchnext_monitoring_storage_metrics_timestamp_seconds{component="loki"} > 120' \
+  "${PROMETHEUS_URL}/api/v1/query" | jq '.data.result | length')"
+[[ "${storage_metrics_stale}" == "0" ]] || {
+  echo "Loki storage usage metric is stale." >&2
+  exit 1
+}
+
+storage_over_budget="$(curl --fail --silent --show-error \
+  --get --data-urlencode 'query=catchnext_monitoring_storage_bytes{component="loki"} >= catchnext_monitoring_storage_budget_bytes{component="loki"}' \
+  "${PROMETHEUS_URL}/api/v1/query" | jq '.data.result | length')"
+[[ "${storage_over_budget}" == "0" ]] || {
+  echo "Loki storage usage reached its 10 GiB operational budget." >&2
+  exit 1
+}
+
+echo "Core monitoring checks passed."
+curl --fail --silent --show-error "${PROMETHEUS_URL}/api/v1/targets" \
+  | jq -r '.data.activeTargets[] | [.labels.job,.labels.instance,.health] | @tsv'

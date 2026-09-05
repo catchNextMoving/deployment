@@ -11,7 +11,7 @@ if [[ ! -d /opt/catchnexttrading ]]; then
   exit 1
 fi
 
-for directory in compose infra nginx scripts systemd; do
+for directory in compose infra monitoring nginx scripts systemd; do
   install -d -m 0750 "${RUNTIME_ROOT}/${directory}"
   cp -a "${SOURCE_ROOT}/${directory}/." "${RUNTIME_ROOT}/${directory}/"
 done
