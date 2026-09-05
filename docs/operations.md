@@ -190,7 +190,8 @@ Workflow는 다음 순서로 동작합니다.
 3. 자체 readiness를 확인하고 API는 검색 gateway 연결, 검색서버는 gateway upstream 전환까지 검증합니다.
 4. 트래픽 전환 성공 뒤 문제가 생긴 현재 color를 graceful stop하고 현재·이전 상태 기록을 서로 바꿉니다.
 
-실행 중인 배포와 롤백은 같은 Actions `concurrency`와 서버 `flock`을 사용하므로 동시에 상태를 바꾸지 않습니다.
+실행 중인 배포와 롤백은 같은 Actions `concurrency` 대기열과 서버 `flock`을 사용하므로 요청이 서로
+취소되거나 동시에 상태를 바꾸지 않습니다.
 이전 상태 파일이나 stopped 컨테이너를 운영자가 먼저 삭제하면 자동 재생성 또는 롤백이 실패할 수 있으므로,
 다음 배포 전에는 수동으로 정리하지 않습니다. 롤백은 DB를 되돌리지 않으므로 migration은 이전 이미지와
 호환되는 expand/contract 방식이어야 합니다.

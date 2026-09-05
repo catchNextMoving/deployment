@@ -17,6 +17,7 @@ permissions:
 concurrency:
   group: catchnext-onprem-production
   cancel-in-progress: false
+  queue: max
 
 jobs:
   rollback:
