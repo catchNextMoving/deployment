@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 0077
+
+readonly CONFIG_FILE="/etc/catchnexttrading/monitoring.env"
+readonly RUNTIME_USER="cnt-auto-deploy"
+readonly START_SCRIPT="/opt/catchnexttrading/runtime/scripts/start-monitoring.sh"
+
+if [[ ${EUID} -ne 0 ]]; then
+  echo "Run with sudo: sudo bash $0 <bind-address>" >&2
+  exit 1
+fi
+if [[ $# -ne 1 ]]; then
+  echo "Usage: sudo bash $0 <127.0.0.1|private-host-ipv4>" >&2
+  exit 1
+fi
+[[ -s "${CONFIG_FILE}" ]] || {
+  echo "Missing monitoring configuration: ${CONFIG_FILE}" >&2
+  exit 1
+}
+
+readonly bind_address="$1"
+case "${bind_address}" in
+  127.0.0.1|10.*|192.168.*|172.1[6-9].*|172.2[0-9].*|172.3[01].*) ;;
+  *)
+    echo "Bind address must be loopback or an RFC1918 IPv4 address." >&2
+    exit 1
+    ;;
+esac
+if [[ "${bind_address}" != "127.0.0.1" ]] \
+  && ! ip -4 -o address show | grep -Fq " ${bind_address}/"; then
+  echo "Private IPv4 address is not assigned to this host: ${bind_address}" >&2
+  exit 1
+fi
+
+temporary="$(mktemp "${CONFIG_FILE}.tmp.XXXXXX")"
+cleanup() {
+  rm -f -- "${temporary}"
+}
+trap cleanup EXIT
+
+awk -v value="${bind_address}" '
+  BEGIN { found = 0 }
+  index($0, "GRAFANA_BIND_ADDRESS=") == 1 {
+    print "GRAFANA_BIND_ADDRESS=" value
+    found = 1
+    next
+  }
+  { print }
+  END {
+    if (!found) print "GRAFANA_BIND_ADDRESS=" value
+  }
+' "${CONFIG_FILE}" > "${temporary}"
+chown root:"${RUNTIME_USER}" "${temporary}"
+chmod 0640 "${temporary}"
+mv -f -- "${temporary}" "${CONFIG_FILE}"
+trap - EXIT
+
+bash "${START_SCRIPT}"
+echo "Grafana bind address configured: http://${bind_address}:13000"

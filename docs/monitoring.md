@@ -16,17 +16,31 @@ exporter를 실행한다. 애플리케이션 대시보드와 Prometheus 알림 �
 - `/opt/catchnexttrading/monitoring/previous`: 즉시 되돌릴 이전 원본
 - `/opt/catchnexttrading/state/monitoring/targets`: 실행 중인 Blue/Green 수집 대상
 
-운영 포트는 모두 호스트 loopback에만 연다.
+Prometheus·Loki·Alloy·Alertmanager는 호스트 loopback에만 연다. Grafana는 기본값도 loopback이며,
+필요할 때만 서버에 할당된 RFC1918 사설 IPv4 주소에 바인딩할 수 있다.
 
 | 화면 | 호스트 주소 |
 |---|---|
-| Grafana | `http://127.0.0.1:13000` |
+| Grafana | `http://<GRAFANA_BIND_ADDRESS>:13000` |
 | Prometheus | `http://127.0.0.1:19090` |
 | Loki readiness | `http://127.0.0.1:13100/ready` |
 | Alloy health | `http://127.0.0.1:12345/-/healthy` |
 | Alertmanager | `http://127.0.0.1:19093` |
 
 외부에 직접 공개하지 않는다. 원격 운영자는 SSH tunnel이나 별도로 승인한 인증 프록시를 사용한다.
+
+### Grafana 내부망 직접 접속
+
+신뢰하는 내부망에서 SSH tunnel 없이 Grafana에 접속할 때만 서버의 사설 IPv4 주소를 지정한다.
+설정 스크립트는 loopback 또는 서버에 실제 할당된 RFC1918 주소만 허용하고 모니터링 스택을 재기동한다.
+
+```bash
+sudo bash /opt/catchnexttrading/runtime/scripts/configure-grafana-access.sh 172.30.1.200
+```
+
+적용 후 같은 내부망에서는 `http://172.30.1.200:13000`으로 접속한다. 외부 인터넷 접근을 위해
+`0.0.0.0`이나 공인 IP를 지정하는 것은 안 된다. loopback 전용으로 되돌릴 때는 같은 스크립트에
+`127.0.0.1`을 전달한다.
 
 ## 보관과 용량 정책
 
