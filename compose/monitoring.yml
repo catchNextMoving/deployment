@@ -18,8 +18,8 @@ services:
     user: "65534:${MONITORING_GID:?MONITORING_GID is required}"
     command:
       - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-15d}
-      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-8GB}
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-30d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-10GB}
       - --web.enable-lifecycle
     ports:
       - "127.0.0.1:19090:9090"
@@ -90,7 +90,10 @@ services:
     <<: *service
     image: ${ALERTMANAGER_IMAGE:?ALERTMANAGER_IMAGE is required}
     container_name: catchnext-alertmanager
-    command: ["--config.file=/etc/alertmanager/config.yml", "--storage.path=/alertmanager"]
+    command:
+      - --config.file=/etc/alertmanager/config.yml
+      - --storage.path=/alertmanager
+      - --data.retention=120h
     ports:
       - "127.0.0.1:19093:9093"
     volumes:
@@ -136,9 +139,11 @@ services:
     command:
       - --path.rootfs=/host
       - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|var/lib/docker/.+|var/lib/containers/storage/.+)($|/)
+      - --collector.textfile.directory=/var/lib/node-exporter/textfile
     pid: host
     volumes:
       - /:/host:ro,rslave
+      - /opt/catchnexttrading/state/monitoring/textfile:/var/lib/node-exporter/textfile:ro
     mem_limit: 192m
 
 volumes:

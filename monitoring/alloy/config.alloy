@@ -45,6 +45,12 @@ loki.process "application_json" {
 		drop_counter_reason = "unstructured_container_log"
 	}
 
+	stage.drop {
+		source              = "level"
+		expression          = "(?i)^(debug|trace)$"
+		drop_counter_reason = "production_verbose_log"
+	}
+
 	stage.timestamp {
 		source = "timestamp"
 		format = "RFC3339Nano"

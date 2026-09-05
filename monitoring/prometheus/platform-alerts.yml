@@ -43,12 +43,92 @@ groups:
           summary: Production host metrics are unavailable
 
       - alert: ProductionRootFilesystemLow
-        expr: node_filesystem_avail_bytes{job="node",environment="prod",mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{job="node",environment="prod",mountpoint="/",fstype!~"tmpfs|overlay"} < 0.15
+        expr: |
+          (
+            node_filesystem_avail_bytes{job="node",environment="prod",mountpoint="/",fstype!~"tmpfs|overlay"}
+            /
+            node_filesystem_size_bytes{job="node",environment="prod",mountpoint="/",fstype!~"tmpfs|overlay"}
+            < 0.20
+          )
+          and
+          (
+            node_filesystem_avail_bytes{job="node",environment="prod",mountpoint="/",fstype!~"tmpfs|overlay"}
+            /
+            node_filesystem_size_bytes{job="node",environment="prod",mountpoint="/",fstype!~"tmpfs|overlay"}
+            >= 0.10
+          )
         for: 15m
         labels:
           severity: warning
+          alert_group: root-filesystem
         annotations:
-          summary: Production root filesystem has less than 15 percent free
+          summary: Production root filesystem has less than 20 percent free
+
+      - alert: ProductionRootFilesystemCritical
+        expr: |
+          node_filesystem_avail_bytes{job="node",environment="prod",mountpoint="/",fstype!~"tmpfs|overlay"}
+          /
+          node_filesystem_size_bytes{job="node",environment="prod",mountpoint="/",fstype!~"tmpfs|overlay"}
+          < 0.10
+        for: 5m
+        labels:
+          severity: critical
+          alert_group: root-filesystem
+        annotations:
+          summary: Production root filesystem has less than 10 percent free
+
+      - alert: ProductionLokiStorageBudgetHigh
+        expr: |
+          (
+            catchnext_monitoring_storage_bytes{job="node",environment="prod",component="loki"}
+            /
+            catchnext_monitoring_storage_budget_bytes{job="node",environment="prod",component="loki"}
+            >= 0.80
+          )
+          and
+          (
+            catchnext_monitoring_storage_bytes{job="node",environment="prod",component="loki"}
+            /
+            catchnext_monitoring_storage_budget_bytes{job="node",environment="prod",component="loki"}
+            < 1
+          )
+        for: 10m
+        labels:
+          severity: warning
+          alert_group: monitoring-storage
+        annotations:
+          summary: Production Loki storage exceeded 80 percent of its 10 GiB budget
+
+      - alert: ProductionLokiStorageBudgetExceeded
+        expr: |
+          catchnext_monitoring_storage_bytes{job="node",environment="prod",component="loki"}
+          /
+          catchnext_monitoring_storage_budget_bytes{job="node",environment="prod",component="loki"}
+          >= 1
+        for: 5m
+        labels:
+          severity: critical
+          alert_group: monitoring-storage
+        annotations:
+          summary: Production Loki storage reached its 10 GiB operational budget
+          description: Inspect log volume and Loki compactor retention before changing or deleting data.
+
+      - alert: ProductionMonitoringStorageMetricsStale
+        expr: |
+          (
+            time()
+            -
+            catchnext_monitoring_storage_metrics_timestamp_seconds{job="node",environment="prod",component="loki"}
+            > 900
+          )
+          or
+          absent(catchnext_monitoring_storage_metrics_timestamp_seconds{job="node",environment="prod",component="loki"})
+        for: 5m
+        labels:
+          severity: warning
+          alert_group: monitoring-storage
+        annotations:
+          summary: Production monitoring storage measurement is stale
 
       - alert: ProductionHostMemoryLow
         expr: node_memory_MemAvailable_bytes{job="node",environment="prod"} / node_memory_MemTotal_bytes{job="node",environment="prod"} < 0.10

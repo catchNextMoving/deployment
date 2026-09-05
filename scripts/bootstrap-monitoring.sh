@@ -51,6 +51,7 @@ install -d -o root -g "${RUNNER_USER}" -m 0750 "${SECRET_ROOT}"
 install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 \
   "${STATE_ROOT}" "${ASSET_ROOT}" "${ASSET_ROOT}/releases"
 install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0755 "${STATE_ROOT}/targets"
+install -d -o root -g root -m 0755 "${STATE_ROOT}/textfile"
 
 if [[ ! -s "${CONFIG_ROOT}/monitoring.env" ]]; then
   grafana_password="$(openssl rand -hex 32)"
@@ -71,6 +72,10 @@ fi
 
 weasel_monitoring_password="$(env_value WEASEL_MONITORING_PASSWORD "${CONFIG_ROOT}/monitoring.env")"
 search_monitoring_password="$(env_value SEARCH_MONITORING_PASSWORD "${CONFIG_ROOT}/monitoring.env")"
+loki_storage_budget_bytes="$(env_value LOKI_STORAGE_BUDGET_BYTES "${CONFIG_ROOT}/monitoring.env")"
+if [[ -z "${loki_storage_budget_bytes}" ]]; then
+  set_env_value LOKI_STORAGE_BUDGET_BYTES 10737418240 "${CONFIG_ROOT}/monitoring.env"
+fi
 [[ -n "${weasel_monitoring_password}" && -n "${search_monitoring_password}" ]] || {
   echo "Monitoring passwords are missing from ${CONFIG_ROOT}/monitoring.env" >&2
   exit 1
@@ -101,6 +106,12 @@ chown "${RUNNER_USER}:${RUNNER_USER}" "${STATE_ROOT}/targets/"*.json
 chmod 0644 "${STATE_ROOT}/targets/"*.json
 
 bash "${REPOSITORY_ROOT}/scripts/sync-runtime.sh"
+
+for unit in catchnext-monitoring-storage-metrics.service catchnext-monitoring-storage-metrics.timer; do
+  install -o root -g root -m 0644 \
+    "${REPOSITORY_ROOT}/systemd/${unit}" "/etc/systemd/system/${unit}"
+done
+systemctl daemon-reload
 
 echo "Monitoring bootstrap completed."
 echo "Next: sync-monitoring-assets.sh <main-server-source-sha>"

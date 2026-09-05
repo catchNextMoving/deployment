@@ -1,0 +1,27 @@
+[Unit]
+Description=Measure CatchNextTrading monitoring storage usage
+Requires=docker.service
+After=docker.service
+ConditionPathExists=/opt/catchnexttrading/state/monitoring-enabled
+
+[Service]
+Type=oneshot
+ExecStart=/opt/catchnexttrading/runtime/scripts/update-monitoring-storage-metrics.sh
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/catchnexttrading/state/monitoring/textfile
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native

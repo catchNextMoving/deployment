@@ -27,6 +27,23 @@ exporter를 실행한다. 애플리케이션 대시보드와 Prometheus 알림 �
 
 외부에 직접 공개하지 않는다. 원격 운영자는 SSH tunnel이나 별도로 승인한 인증 프록시를 사용한다.
 
+## 보관과 용량 정책
+
+| 데이터 | 정책 |
+|---|---|
+| Prometheus 메트릭 | 최대 30일 또는 10GB 중 먼저 도달한 기준 |
+| Loki 애플리케이션 로그 | 14일 보관, 10GiB 운영 예산 |
+| Docker 원본 로그 | 컨테이너당 20MB 파일 5개, 최대 약 100MB |
+| Alertmanager silence·notification 상태 | 5일 |
+
+Loki의 filesystem 저장소는 디스크 사용량을 기준으로 데이터를 삭제하지 않는다. 중앙 타이머가 실제 Loki
+볼륨 크기를 5분마다 측정해 node-exporter textfile metric으로 노출하며, 8GiB부터 warning, 10GiB부터
+critical 알림을 발생시킨다. 용량 도달 시 데이터를 임의 삭제하지 않고 로그 폭주 원인과 compactor의 14일
+retention 동작을 먼저 확인한다. 운영에서는 `DEBUG`와 `TRACE` 로그를 Loki에 보내지 않는다.
+
+메트릭·로그 원본은 운영 복구 백업 대상이 아니다. 대시보드·알림·설정은 Git과 메인 서버 source SHA에서
+재생성하고, Grafana UI에서 provisioned dashboard를 직접 수정하지 않는다.
+
 ## 최초 설치
 
 먼저 메인 서버 모니터링 변경이 `main`에 포함된 릴리스 commit인지 확인한다. 브랜치 commit은 운영에

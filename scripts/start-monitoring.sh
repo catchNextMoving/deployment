@@ -49,8 +49,10 @@ wait_for_url Grafana http://127.0.0.1:13000/api/health
 wait_for_url Loki http://127.0.0.1:13100/ready
 wait_for_url Alertmanager http://127.0.0.1:19093/-/ready
 
+bash "${RUNTIME_ROOT}/scripts/update-monitoring-storage-metrics.sh"
 touch "${STATE_ROOT}/monitoring-enabled"
 chmod 0640 "${STATE_ROOT}/monitoring-enabled"
+systemctl enable --now catchnext-monitoring-storage-metrics.timer
 
 echo "Monitoring is running on loopback-only ports."
 echo "Grafana: http://127.0.0.1:13000"

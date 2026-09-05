@@ -46,3 +46,52 @@ tests:
               severity: critical
             exp_annotations:
               summary: All registered production API metric targets are unavailable
+
+  - name: Loki storage warning stays below hard budget
+    interval: 1m
+    input_series:
+      - series: 'catchnext_monitoring_storage_bytes{job="node",environment="prod",instance="catchnext-host",component="loki"}'
+        values: '8589934592+0x15'
+      - series: 'catchnext_monitoring_storage_budget_bytes{job="node",environment="prod",instance="catchnext-host",component="loki"}'
+        values: '10737418240+0x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: ProductionLokiStorageBudgetHigh
+        exp_alerts:
+          - exp_labels:
+              alert_group: monitoring-storage
+              component: loki
+              environment: prod
+              instance: catchnext-host
+              job: node
+              severity: warning
+            exp_annotations:
+              summary: Production Loki storage exceeded 80 percent of its 10 GiB budget
+      - eval_time: 11m
+        alertname: ProductionLokiStorageBudgetExceeded
+        exp_alerts: []
+
+  - name: Loki storage critical alert at budget
+    interval: 1m
+    input_series:
+      - series: 'catchnext_monitoring_storage_bytes{job="node",environment="prod",instance="catchnext-host",component="loki"}'
+        values: '10737418240+0x10'
+      - series: 'catchnext_monitoring_storage_budget_bytes{job="node",environment="prod",instance="catchnext-host",component="loki"}'
+        values: '10737418240+0x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ProductionLokiStorageBudgetExceeded
+        exp_alerts:
+          - exp_labels:
+              alert_group: monitoring-storage
+              component: loki
+              environment: prod
+              instance: catchnext-host
+              job: node
+              severity: critical
+            exp_annotations:
+              summary: Production Loki storage reached its 10 GiB operational budget
+              description: Inspect log volume and Loki compactor retention before changing or deleting data.
+      - eval_time: 6m
+        alertname: ProductionLokiStorageBudgetHigh
+        exp_alerts: []
