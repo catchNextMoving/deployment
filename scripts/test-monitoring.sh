@@ -3,6 +3,7 @@ set -Eeuo pipefail
 
 readonly PROMETHEUS_URL="http://127.0.0.1:19090"
 readonly RUNTIME_ROOT="/opt/catchnexttrading/runtime"
+readonly CONFIG_ROOT="/etc/catchnexttrading"
 
 if [[ ${EUID} -ne 0 ]]; then
   echo "Run with sudo: sudo bash $0" >&2
@@ -11,8 +12,11 @@ fi
 
 bash "${RUNTIME_ROOT}/scripts/update-monitoring-storage-metrics.sh"
 
+grafana_bind_address="$(grep -m1 "^GRAFANA_BIND_ADDRESS=" "${CONFIG_ROOT}/monitoring.env" | cut -d= -f2- || true)"
+readonly GRAFANA_URL="http://${grafana_bind_address:-127.0.0.1}:13000"
+
 curl --fail --silent --show-error "${PROMETHEUS_URL}/-/ready" >/dev/null
-curl --fail --silent --show-error http://127.0.0.1:13000/api/health | jq --exit-status '.database == "ok"' >/dev/null
+curl --fail --silent --show-error "${GRAFANA_URL}/api/health" | jq --exit-status '.database == "ok"' >/dev/null
 curl --fail --silent --show-error http://127.0.0.1:13100/ready >/dev/null
 curl --fail --silent --show-error http://127.0.0.1:12345/-/healthy >/dev/null
 curl --fail --silent --show-error http://127.0.0.1:19093/-/ready >/dev/null

@@ -37,7 +37,7 @@ services:
     image: ${GRAFANA_IMAGE:?GRAFANA_IMAGE is required}
     container_name: catchnext-grafana
     ports:
-      - "127.0.0.1:13000:3000"
+      - "${GRAFANA_BIND_ADDRESS:-127.0.0.1}:13000:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD is required}
@@ -45,7 +45,7 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-      GF_SERVER_ROOT_URL: http://127.0.0.1:13000
+      GF_SERVER_ROOT_URL: http://${GRAFANA_BIND_ADDRESS:-127.0.0.1}:13000
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/overview.json
     volumes:
       - grafana-data:/var/lib/grafana
