@@ -125,7 +125,8 @@ systemd socket은 `Accept=yes`로 연결마다 짧은 handler service를 시작�
 
 ## 자동배포 안전장치
 
-- Workflow `concurrency`와 서버의 `flock`으로 모든 중앙 배포를 직렬화합니다.
+- Workflow `concurrency.queue: max`와 서버의 `flock`으로 모든 중앙 배포·롤백 요청을 빠짐없이 대기열에
+  보관하고 직렬화합니다.
 - `latest`나 가변 태그가 아니라 검증된 image digest만 pull하고 실행합니다.
 - API와 검색서버는 자체 readiness 실패 시 트래픽을 전환하지 않습니다.
 - 전환 뒤 관찰 구간의 연속 readiness 실패는 이전 color로 자동 rollback하며, 관찰 성공 뒤에만 이전
