@@ -80,6 +80,9 @@ services:
       VMAGENT_remoteWrite_maxDiskUsagePerURL: "104857600"
     volumes:
       - pmm-data:/srv
+      - ../monitoring/pmm/provisioning/dashboards/catchnext.yml:/usr/share/grafana/conf/provisioning/dashboards/catchnext.yml:ro
+      - ../monitoring/pmm/provisioning/datasources/catchnext.yml:/usr/share/grafana/conf/provisioning/datasources/catchnext.yml:ro
+      - /opt/catchnexttrading/monitoring/current:/var/lib/grafana/catchnext-assets:ro
     ulimits:
       nofile:
         soft: 1000000

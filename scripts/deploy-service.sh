@@ -105,6 +105,21 @@ refresh_monitoring_targets() {
   fi
 }
 
+apply_deployed_monitoring_assets() {
+  [[ "${service}" == "weasel-api" ]] || return 0
+  [[ -e "${STATE_ROOT}/monitoring-enabled" ]] || {
+    echo "Monitoring is not enabled; skipped monitoring asset synchronization."
+    return 0
+  }
+
+  local apply_script="${RUNTIME_ROOT}/scripts/apply-monitoring-assets.sh"
+  [[ -x "${apply_script}" ]] || {
+    echo "Monitoring asset apply script is unavailable: ${apply_script}" >&2
+    return 1
+  }
+  "${apply_script}" "${source_sha}"
+}
+
 if [[ ! -e "${STATE_ROOT}/deployment-enabled" && "${action}" == "rollback" ]]; then
   echo "Runtime is not enabled; rollback is unavailable." >&2
   exit 1
@@ -673,6 +688,7 @@ case "${service}" in
     ;;
   weasel-api)
     deploy_blue_green "${RUNTIME_ROOT}/compose/weasel-api.yml" weasel-api /actuator/health/readiness
+    apply_deployed_monitoring_assets
     ;;
   analyize-server)
     deploy_blue_green "${RUNTIME_ROOT}/compose/analyize-server.yml" analyize-server /api/v1/health/readiness

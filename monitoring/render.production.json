@@ -4,5 +4,11 @@
   "MONITOR_USERNAME": "weasel_monitor",
   "PMM_URL": "http://127.0.0.1:18081",
   "GRAFANA_URL": "http://127.0.0.1:13000",
-  "ALERT_PREFIX": "Production"
+  "ALERT_PREFIX": "Production",
+  "METRICS_UID": "catchnext-pmm-metrics",
+  "APP_METRICS_UID": "catchnext-prometheus",
+  "CLICKHOUSE_UID": "catchnext-pmm-clickhouse",
+  "SERVICE_NAME": "catchnext-postgres-prod",
+  "DATABASE": "runtime-value",
+  "USERNAME": "runtime-value"
 }

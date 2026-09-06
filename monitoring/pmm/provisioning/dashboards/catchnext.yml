@@ -1,0 +1,12 @@
+apiVersion: 1
+
+providers:
+  - name: catchnext
+    orgId: 1
+    folder: CatchNext
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /var/lib/grafana/catchnext-assets/pmm/dashboards

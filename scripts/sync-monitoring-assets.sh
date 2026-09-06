@@ -6,7 +6,9 @@ readonly DEFAULT_BRANCH="main"
 readonly ASSET_ROOT="${MONITORING_ASSET_ROOT:-/opt/catchnexttrading/monitoring}"
 readonly RENDER_CONFIG="${MONITORING_RENDER_CONFIG:-/opt/catchnexttrading/runtime/monitoring/render.production.json}"
 readonly MONITORING_CONFIG="${MONITORING_CONFIG_FILE:-/etc/catchnexttrading/monitoring.env}"
+readonly INFRA_CONFIG="${MONITORING_INFRA_CONFIG_FILE:-/etc/catchnexttrading/infra.env}"
 readonly RUNTIME_USER="cnt-auto-deploy"
+readonly API_STATUS_CONFIGURATOR="$(dirname -- "${BASH_SOURCE[0]}")/configure-api-status-dashboard.py"
 
 usage() {
   echo "Usage: $0 <40-character-main-server-sha> [--allow-unreleased]" >&2
@@ -34,6 +36,10 @@ fi
 }
 [[ -s "${MONITORING_CONFIG}" ]] || {
   echo "Missing monitoring configuration: ${MONITORING_CONFIG}" >&2
+  exit 1
+}
+[[ -s "${INFRA_CONFIG}" ]] || {
+  echo "Missing infrastructure configuration: ${INFRA_CONFIG}" >&2
   exit 1
 }
 
@@ -66,14 +72,21 @@ fi
 
 env_value() {
   local key="$1"
+  local file="$2"
   awk -v key="${key}" 'index($0, key "=") == 1 { print substr($0, length(key) + 2); exit }' \
-    "${MONITORING_CONFIG}"
+    "${file}"
 }
 
-grafana_bind_address="$(env_value GRAFANA_BIND_ADDRESS)"
-pmm_bind_address="$(env_value PMM_BIND_ADDRESS)"
+grafana_bind_address="$(env_value GRAFANA_BIND_ADDRESS "${MONITORING_CONFIG}")"
+pmm_bind_address="$(env_value PMM_BIND_ADDRESS "${MONITORING_CONFIG}")"
+postgres_database="$(env_value POSTGRES_DB "${INFRA_CONFIG}")"
+postgres_username="$(env_value POSTGRES_USER "${INFRA_CONFIG}")"
 grafana_bind_address="${grafana_bind_address:-127.0.0.1}"
 pmm_bind_address="${pmm_bind_address:-127.0.0.1}"
+[[ -n "${postgres_database}" && -n "${postgres_username}" ]] || {
+  echo "PostgreSQL database or username is missing from ${INFRA_CONFIG}." >&2
+  exit 1
+}
 
 effective_render_config="$(mktemp)"
 temporary_root=""
@@ -89,10 +102,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+api_status_sha256="$(sha256sum "${API_STATUS_CONFIGURATOR}" | awk '{print $1}')"
+
 jq \
   --arg grafana_url "http://${grafana_bind_address}:13000" \
   --arg pmm_url "http://${pmm_bind_address}:18081" \
-  '.GRAFANA_URL = $grafana_url | .PMM_URL = $pmm_url' \
+  --arg database "${postgres_database}" \
+  --arg username "${postgres_username}" \
+  --arg api_status_sha256 "${api_status_sha256}" \
+  '.GRAFANA_URL = $grafana_url | .PMM_URL = $pmm_url | .DATABASE = $database | .USERNAME = $username | .API_STATUS_SHA256 = $api_status_sha256' \
   "${RENDER_CONFIG}" > "${effective_render_config}"
 render_config_sha256="$(sha256sum "${effective_render_config}" | awk '{print $1}')"
 release_id="${source_sha}-${render_config_sha256:0:12}"
@@ -118,12 +136,15 @@ if [[ ! -d "${release}" ]]; then
   python3 "${source_root}/monitoring/render.py" \
     --config "${effective_render_config}" \
     --output "${staging}" \
-    --components grafana alerts
+    --components grafana alerts pmm
+  python3 "${API_STATUS_CONFIGURATOR}" "${staging}/grafana/dashboards/overview.json"
   install -d -m 0750 "${staging}/postgres"
   install -m 0640 "${source_root}/monitoring/local/postgres/queries.yml" \
     "${staging}/postgres/queries.yml"
 
   find "${staging}/grafana/dashboards" -type f -name '*.json' -print0 \
+    | xargs -0 -r jq empty
+  find "${staging}/pmm/dashboards" -type f -name '*.json' -print0 \
     | xargs -0 -r jq empty
   jq -n \
     --arg repository "${SOURCE_REPOSITORY}" \

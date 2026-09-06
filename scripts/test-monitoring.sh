@@ -20,6 +20,20 @@ readonly PMM_URL="http://${pmm_bind_address:-127.0.0.1}:18081"
 curl --fail --silent --show-error "${PROMETHEUS_URL}/-/ready" >/dev/null
 curl --fail --silent --show-error "${GRAFANA_URL}/api/health" | jq --exit-status '.database == "ok"' >/dev/null
 curl --fail --silent --show-error "${PMM_URL}/v1/server/readyz" >/dev/null
+pmm_admin_password="$(grep -m1 '^PMM_ADMIN_PASSWORD=' "${CONFIG_ROOT}/monitoring.env" | cut -d= -f2-)"
+[[ -n "${pmm_admin_password}" ]] || {
+  echo "PMM administrator password is missing." >&2
+  exit 1
+}
+for endpoint in \
+  graph/api/datasources/uid/catchnext-prometheus \
+  graph/api/datasources/uid/catchnext-pmm-metrics \
+  graph/api/datasources/uid/catchnext-pmm-clickhouse \
+  graph/api/dashboards/uid/catchnext-pmm-postgres; do
+  curl --fail --silent --show-error \
+    --user "admin:${pmm_admin_password}" \
+    "${PMM_URL}/${endpoint}" >/dev/null
+done
 docker exec catchnext-pmm-client /usr/local/percona/pmm/bin/pmm-admin status --wait=10s >/dev/null
 docker exec catchnext-pmm-client /usr/local/percona/pmm/bin/pmm-admin inventory list services --service-type=postgresql --json \
   | jq --exit-status '.. | objects | select((.service_name? // .serviceName? // .name? // "") == "catchnext-postgres-prod")' >/dev/null
@@ -58,10 +72,15 @@ done
   exit 1
 }
 
-storage_metrics_stale="$(curl --fail --silent --show-error \
-  --get --data-urlencode 'query=time() - catchnext_monitoring_storage_metrics_timestamp_seconds{component=~"loki|pmm"} > 120' \
-  "${PROMETHEUS_URL}/api/v1/query" | jq '.data.result | length')"
-[[ "${storage_metrics_stale}" == "0" ]] || {
+storage_metrics_fresh="0"
+for _ in {1..30}; do
+  storage_metrics_fresh="$(curl --fail --silent --show-error \
+    --get --data-urlencode 'query=time() - catchnext_monitoring_storage_metrics_timestamp_seconds{component=~"loki|pmm"} <= 120' \
+    "${PROMETHEUS_URL}/api/v1/query" | jq '.data.result | length')"
+  [[ "${storage_metrics_fresh}" == "2" ]] && break
+  sleep 2
+done
+[[ "${storage_metrics_fresh}" == "2" ]] || {
   echo "Monitoring storage usage metrics are stale." >&2
   exit 1
 }

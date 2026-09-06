@@ -107,18 +107,25 @@ SSH tunnel 인증과 PostgreSQL 인증은 서로 별개입니다. 운영 DB를 �
 
 ## 3. GitHub App과 GHCR 연결
 
-GitHub App은 `deployment` 저장소에만 설치하고 Actions 권한을 write로 둡니다. 현재 서비스 Workflow가
-참조하는 Actions variable 이름은 저장소별로 다르므로 다음 이름을 그대로 사용합니다.
+GitHub App은 `deployment` 저장소의 Actions 권한을 write로, `main-server` 저장소의 Contents 권한을
+read로 두고 두 저장소에만 설치합니다. 현재 Workflow가 참조하는 Actions variable 이름은 저장소별로
+다르므로 다음 이름을 그대로 사용합니다.
 
 | 소스 저장소 | Actions variable | Actions secret |
 |---|---|---|
 | `catchNextMoving/main-server` | `CNT_DEPLOY_CLIENT_ID` | `CNT_DEPLOY_APP_PRIVATE_KEY` |
 | `catchNextMoving/analyize-server` | `CNT_DEPLOY_CLIENT_ID` | `CNT_DEPLOY_APP_PRIVATE_KEY` |
 | `catchNextMoving/web-front` | `CNT_DEPLOY_APP_CLIENT_ID` | `CNT_DEPLOY_APP_PRIVATE_KEY` |
+| `catchNextMoving/deployment` | `CNT_DEPLOY_CLIENT_ID` | `CNT_DEPLOY_APP_PRIVATE_KEY` |
 
 GitHub App token 발급은 `actions/create-github-app-token@v3`의 `client-id` 입력을 사용합니다. 기존
 `app-id` 입력은 deprecated이므로 새 Workflow나 수정에서 다시 사용하지 않습니다. 위 variable 이름은
 각 서비스의 `develop` Workflow에 반영된 현재 전환 규격이며 다음 릴리스 PR에 포함되어 `main`으로 이동합니다.
+
+`deployment` 저장소에도 같은 App의 Client ID와 private key를 등록해야 합니다. 중앙 API 배포는 이
+자격증명으로 `main-server` Contents read에만 한정된 짧은 수명 토큰을 만들고, 배포가 통과한 source SHA의
+대시보드와 알림 규칙을 자동 적용합니다. 자격증명이 없거나 App이 `main-server`에 설치되지 않았다면
+모니터링이 활성화된 API 배포는 컨테이너 전환 전에 실패합니다.
 
 각 GHCR package가 최초 생성된 뒤 package 설정의 Actions access에서
 `catchNextMoving/deployment` 저장소에 read 권한을 부여합니다.
@@ -207,6 +214,11 @@ socket에 숫자 request ID 한 줄을 전달합니다. socket activation handle
 manual systemd template으로 one-shot 컨테이너를 시작합니다. 유휴 polling과 수동 queue timer는 없습니다.
 기존 polling 서버는 [수동 배치 socket 전환 절차](manual-batch-socket-cutover.md)에 따라 새 API 검증과
 잔여 `QUEUED=0` 확인 후에만 timer를 제거합니다.
+
+API 배포가 15분 관찰을 통과하면 중앙 배포는 전달받은 `main-server` source SHA로 모니터링 release를
+렌더링하고 Prometheus, Grafana, PMM Server, PostgreSQL exporter만 재생성합니다. 새 대시보드가 API로
+조회되는 것까지 확인하며 실패하면 이전 모니터링 release와 컨테이너 구성을 복구합니다. 애플리케이션
+전환은 이미 검증을 통과했으므로 유지하고 중앙 Workflow는 실패로 표시해 운영자가 원인을 확인하게 합니다.
 
 ### 기존 host-gateway 검색 경로 전환
 
