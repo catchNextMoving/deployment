@@ -1,0 +1,41 @@
+apiVersion: 1
+
+datasources:
+  - name: CatchNext Prometheus
+    uid: catchnext-prometheus
+    orgId: 1
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: false
+    editable: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s
+
+  - name: CatchNext PMM Metrics
+    uid: catchnext-pmm-metrics
+    orgId: 1
+    type: prometheus
+    access: proxy
+    url: http://127.0.0.1:8430/
+    isDefault: false
+    editable: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s
+
+  - name: CatchNext PMM ClickHouse
+    uid: catchnext-pmm-clickhouse
+    orgId: 1
+    type: grafana-clickhouse-datasource
+    access: proxy
+    isDefault: false
+    editable: false
+    jsonData:
+      username: ${PMM_CLICKHOUSE_DATASOURCE_USER}
+      port: ${PMM_CLICKHOUSE_PORT}
+      host: ${PMM_CLICKHOUSE_HOST}
+      tlsSkipVerify: false
+    secureJsonData:
+      password: ${PMM_CLICKHOUSE_DATASOURCE_PASSWORD}

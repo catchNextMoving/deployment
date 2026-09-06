@@ -3,6 +3,8 @@
 중앙 배포 저장소는 운영 Prometheus·Grafana·Loki·Alloy·Alertmanager·PMM과 PostgreSQL·Redis·호스트
 exporter를 상시 실행한다. 애플리케이션 대시보드와 Prometheus 알림 규칙은 중앙에 복제하지 않고
 `catchNextMoving/main-server`의 검증된 40자 commit SHA에서 받아 환경 값을 렌더링한다.
+메인서버의 PMM PostgreSQL 대시보드도 같은 SHA에서 렌더링하고, PMM Grafana에 파일 provisioning으로
+자동 설치한다. PMM은 중앙 Prometheus와 PMM 내부 Metrics·ClickHouse datasource를 고정 UID로 연결한다.
 
 검색 서버 저장소의 구현은 중앙 배포 범위가 아니다. 검색 수집은 기본 비활성 상태이며 검색 서버가
 인증된 `GET /metrics`와 JSON 로그 계약을 제공한 뒤 중앙 플래그로 연결한다.
