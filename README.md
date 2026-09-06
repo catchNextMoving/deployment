@@ -52,6 +52,7 @@ sudo bash /home/wcwdfu/deployment/scripts/enable-deployment.sh
 않습니다.
 
 운영 모니터링 설치와 버전 전환은 [운영 모니터링](docs/monitoring.md)을 따릅니다.
+현황의 API 카드는 블루·그린의 현재 수집 상태를 표시하며, 종료된 슬롯은 `연결 끊김`으로 표시합니다.
 
 자세한 연결 순서와 운영 방법은 [운영 준비 절차](docs/operations.md), 설계 원칙은
 [배포 아키텍처](docs/deployment-architecture.md)를 참고합니다.

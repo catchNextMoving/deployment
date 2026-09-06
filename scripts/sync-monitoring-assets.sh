@@ -8,6 +8,7 @@ readonly RENDER_CONFIG="${MONITORING_RENDER_CONFIG:-/opt/catchnexttrading/runtim
 readonly MONITORING_CONFIG="${MONITORING_CONFIG_FILE:-/etc/catchnexttrading/monitoring.env}"
 readonly INFRA_CONFIG="${MONITORING_INFRA_CONFIG_FILE:-/etc/catchnexttrading/infra.env}"
 readonly RUNTIME_USER="cnt-auto-deploy"
+readonly API_STATUS_CONFIGURATOR="$(dirname -- "${BASH_SOURCE[0]}")/configure-api-status-dashboard.py"
 
 usage() {
   echo "Usage: $0 <40-character-main-server-sha> [--allow-unreleased]" >&2
@@ -101,12 +102,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+api_status_sha256="$(sha256sum "${API_STATUS_CONFIGURATOR}" | awk '{print $1}')"
+
 jq \
   --arg grafana_url "http://${grafana_bind_address}:13000" \
   --arg pmm_url "http://${pmm_bind_address}:18081" \
   --arg database "${postgres_database}" \
   --arg username "${postgres_username}" \
-  '.GRAFANA_URL = $grafana_url | .PMM_URL = $pmm_url | .DATABASE = $database | .USERNAME = $username' \
+  --arg api_status_sha256 "${api_status_sha256}" \
+  '.GRAFANA_URL = $grafana_url | .PMM_URL = $pmm_url | .DATABASE = $database | .USERNAME = $username | .API_STATUS_SHA256 = $api_status_sha256' \
   "${RENDER_CONFIG}" > "${effective_render_config}"
 render_config_sha256="$(sha256sum "${effective_render_config}" | awk '{print $1}')"
 release_id="${source_sha}-${render_config_sha256:0:12}"
@@ -133,6 +137,7 @@ if [[ ! -d "${release}" ]]; then
     --config "${effective_render_config}" \
     --output "${staging}" \
     --components grafana alerts pmm
+  python3 "${API_STATUS_CONFIGURATOR}" "${staging}/grafana/dashboards/overview.json"
   install -d -m 0750 "${staging}/postgres"
   install -m 0640 "${source_root}/monitoring/local/postgres/queries.yml" \
     "${staging}/postgres/queries.yml"
