@@ -167,6 +167,11 @@ sudo bash /home/wcwdfu/deployment/scripts/enable-deployment.sh
 pending 요청은 활성화 후 자동 실행되지 않습니다. GHCR package read 권한과 운영 비밀값을 준비하고
 활성화한 다음 해당 중앙 Workflow를 다시 실행해야 합니다.
 
+## 백엔드 DB 변경을 위한 점검 준비
+
+구버전과 호환되지 않는 DB 변경은 [점검 릴리스 준비](backend-maintenance-release.md)에 따라
+중앙 보류 장치를 먼저 켭니다. 보류 상태의 이미지 확보 성공은 운영 배포 성공을 의미하지 않습니다.
+
 ## 6. 중앙 배포 동작
 
 스크립트는 서비스별 허용 소스 저장소와 이미지 이름을 검증하고 전체 배포 lock을 잡습니다.

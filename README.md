@@ -57,3 +57,6 @@ sudo bash /home/wcwdfu/deployment/scripts/enable-deployment.sh
 자세한 연결 순서와 운영 방법은 [운영 준비 절차](docs/operations.md), 설계 원칙은
 [배포 아키텍처](docs/deployment-architecture.md), 공개 API 보호 정책은
 [Nginx API 요청 제한](docs/nginx-rate-limits.md)을 참고합니다.
+
+DB 변경으로 점검 배포가 필요한 백엔드 릴리스는 [점검 릴리스 준비](docs/backend-maintenance-release.md)를 따릅니다.
+보류 장치를 먼저 켜면 메인서버 PR 병합 후에도 이미지 확보까지만 수행하고 운영 전환을 기다립니다.

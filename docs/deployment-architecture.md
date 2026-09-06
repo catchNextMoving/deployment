@@ -150,3 +150,9 @@ systemd socket은 `Accept=yes`로 연결마다 짧은 handler service를 시작�
 - API 배포가 15분 관찰까지 통과하면 같은 source commit의 Grafana·PMM 대시보드와 Prometheus 규칙을
   렌더링하고 관련 모니터링 컨테이너만 재생성한다. 자산 적용 실패 시 이전 모니터링 release로 복구하고
   Workflow를 실패 처리하되 이미 검증된 API 전환은 유지한다.
+
+## 호환되지 않는 백엔드 DB 변경
+
+점검이 필요한 릴리스는 [백엔드 점검 릴리스 준비](backend-maintenance-release.md)를 따릅니다.
+prepared 상태에서는 API·Batch 이미지를 별도로 보관하고 현재 실행 상태를 유지합니다.
+paused 상태에서는 신규 배치와 일반 배포·롤백을 차단합니다. 실제 DB 이전과 서비스 전환은 별도 점검 절차로 수행합니다.
