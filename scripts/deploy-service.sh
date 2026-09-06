@@ -129,6 +129,10 @@ elif [[ ! -e "${STATE_ROOT}/deployment-enabled" ]]; then
   exit 0
 fi
 
+# shellcheck source=scripts/backend-release-guard.sh
+source "$(dirname "${BASH_SOURCE[0]}")/backend-release-guard.sh"
+backend_release_gate
+
 if [[ "${action}" == "deploy" ]]; then
   docker pull "${image}"
 fi

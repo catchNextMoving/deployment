@@ -1,0 +1,45 @@
+name: 백엔드 점검 배포 준비
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: hold는 신규 배포만 보류하고 기존 서비스는 유지합니다
+        required: true
+        type: choice
+        options:
+          - status
+          - hold
+          - pause-batches
+          - cancel
+
+permissions:
+  contents: read
+
+concurrency:
+  group: catchnext-onprem-production
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  control:
+    name: 백엔드 릴리스 ${{ inputs.action }}
+    runs-on:
+      - self-hosted
+      - canect-onprem
+      - deployment
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - name: 중앙 배포 저장소 확인
+        uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: 실행 계정 확인
+        run: test "$(id -un)" = "cnt-auto-deploy"
+      - name: 런타임 스크립트 반영
+        run: bash scripts/sync-runtime.sh
+      - name: 배포 보류 상태 변경 또는 확인
+        env:
+          RELEASE_ACTION: ${{ inputs.action }}
+        run: /opt/catchnexttrading/runtime/scripts/backend-release-control.sh "$RELEASE_ACTION"

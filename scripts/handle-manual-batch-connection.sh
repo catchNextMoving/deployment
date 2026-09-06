@@ -7,6 +7,9 @@ export LC_ALL=C
 DEPLOYMENT_MARKER="${DEPLOYMENT_MARKER:-/opt/catchnexttrading/state/deployment-enabled}"
 BATCH_STATE_FILE="${BATCH_STATE_FILE:-/opt/catchnexttrading/state/weasel-batch.env}"
 readonly DEPLOYMENT_MARKER BATCH_STATE_FILE
+readonly STATE_ROOT="${BACKEND_RELEASE_STATE_ROOT:-/opt/catchnexttrading/state}"
+# shellcheck source=scripts/backend-release-guard.sh
+source "$(dirname "${BASH_SOURCE[0]}")/backend-release-guard.sh"
 readonly POSTGRES_CONTAINER="catchnext-postgres"
 readonly MAX_REQUEST_BYTES=20
 readonly MAX_REQUEST_ID="9223372036854775807"
@@ -82,6 +85,11 @@ main() {
     return 0
   fi
   IFS= read -r request_id < "${input_file}"
+
+  if ! backend_release_assert_batch_allowed; then
+    respond ERROR
+    return 0
+  fi
 
   if [[ ! -e "${DEPLOYMENT_MARKER}" || ! -s "${BATCH_STATE_FILE}" ]]; then
     echo "Manual batch launcher runtime is not ready for request ${request_id}." >&2

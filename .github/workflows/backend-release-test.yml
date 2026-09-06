@@ -1,0 +1,27 @@
+name: 백엔드 배포 보류 검사
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/backend-release-*.sh'
+      - 'scripts/deploy-service.sh'
+      - 'scripts/run-batch.sh'
+      - 'scripts/handle-manual-batch-connection.sh'
+      - 'tests/test_backend_release_guard.py'
+      - '.github/workflows/backend-release-*.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: 실제 진입점의 보류·차단·실패 동작 검사
+        run: python3 -m unittest discover -s tests -p test_backend_release_guard.py -v
+      - name: 배포 스크립트 정적 검사
+        run: shellcheck scripts/backend-release-guard.sh scripts/backend-release-control.sh scripts/deploy-service.sh scripts/run-batch.sh scripts/handle-manual-batch-connection.sh
+      - name: 기존 수동 배치 입력 규칙 검사
+        run: bash scripts/test-manual-batch-launcher.sh

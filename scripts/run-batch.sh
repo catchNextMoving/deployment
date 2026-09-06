@@ -3,6 +3,14 @@ set -Eeuo pipefail
 
 readonly RUNTIME_ROOT="/opt/catchnexttrading/runtime"
 readonly STATE_FILE="/opt/catchnexttrading/state/weasel-batch.env"
+readonly STATE_ROOT="/opt/catchnexttrading/state"
+# shellcheck source=scripts/backend-release-guard.sh
+source "$(dirname "${BASH_SOURCE[0]}")/backend-release-guard.sh"
+
+# 실행 종료까지 공유 lock을 유지해 점검 진입과 배치 시작의 경쟁을 막습니다.
+exec 8>"${STATE_ROOT}/backend-batch.lock"
+flock --shared 8
+backend_release_assert_batch_allowed
 
 [[ -s "${STATE_FILE}" ]] || {
   echo "No deployed weasel-batch image is recorded." >&2
