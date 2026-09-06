@@ -55,4 +55,5 @@ sudo bash /home/wcwdfu/deployment/scripts/enable-deployment.sh
 현황의 API 카드는 블루·그린의 현재 수집 상태를 표시하며, 종료된 슬롯은 `연결 끊김`으로 표시합니다.
 
 자세한 연결 순서와 운영 방법은 [운영 준비 절차](docs/operations.md), 설계 원칙은
-[배포 아키텍처](docs/deployment-architecture.md)를 참고합니다.
+[배포 아키텍처](docs/deployment-architecture.md), 공개 API 보호 정책은
+[Nginx API 요청 제한](docs/nginx-rate-limits.md)을 참고합니다.
