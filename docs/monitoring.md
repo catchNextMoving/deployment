@@ -97,7 +97,11 @@ bootstrap은 기존 `/etc/catchnexttrading/weasel.env`에 운영 메트릭 활�
 `start-monitoring.sh`는 최소 권한 `weasel_monitor` DB 계정을 생성·갱신하고 PMM 서버·클라이언트를 포함한
 모니터링 컨테이너를 기동한 뒤 운영 PostgreSQL 등록까지 검증한다.
 
-메인 서버 SHA를 바꿀 때는 `sync-monitoring-assets.sh`로 새 release를 먼저 생성한 뒤
+최초 설치 이후의 정상 API 배포는 15분 관찰을 통과한 source SHA로 새 monitoring release를 자동 생성하고,
+Prometheus·Grafana·PMM Server·PostgreSQL exporter를 재생성해 적용한다. 대시보드 조회 검증이 실패하면
+직전 monitoring release로 자동 복구하며 API 전환은 유지한 채 Workflow를 실패 처리한다.
+
+수동으로 메인 서버 SHA를 바꿀 때는 `sync-monitoring-assets.sh`로 새 release를 먼저 생성한 뒤
 `start-monitoring.sh`를 다시 실행한다. 생성 실패 시 `current`는 바뀌지 않는다. 적용 후 문제가 있으면
 다음 명령으로 직전 원본과 컨테이너 구성을 복구한다.
 

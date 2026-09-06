@@ -16,6 +16,7 @@ develop → main 릴리스 PR
   -> 중앙 런타임 파일 동기화
   -> 배포 비활성 상태이면 서비스별 pending 요청만 기록
   -> 활성 상태이면 서비스별 전환 수행
+  -> API 배포 성공 뒤 같은 source SHA의 모니터링 자산 적용
 ```
 
 허용하는 릴리스 태그는 `vX.Y.Z`와 `vX.Y.Z-beta.N`입니다. GHCR에는 릴리스 태그와 source SHA 태그를
@@ -32,13 +33,17 @@ runner가 다시 online이 될 때까지 GitHub Actions에서 대기합니다.
 
 1. `deployment` 저장소는 `workflow_dispatch`와 네 입력(`service`, `image`, `source_repository`,
    `source_sha`)을 받습니다.
-2. Actions write 권한을 가진 GitHub App은 `deployment` 저장소에만 설치합니다.
+2. GitHub App은 `deployment` 저장소의 Actions write와 `main-server` 저장소의 Contents read 권한만
+   가지며 두 저장소에만 설치합니다.
 3. 서비스 Workflow가 `actions/create-github-app-token@v3`의 `client-id` 입력으로 짧게 유효한
    installation token을 발급받습니다. deprecated `app-id` 입력은 사용하지 않습니다.
 4. 서비스 Workflow는 GHCR digest로 고정한 이미지와 source commit을 중앙 Workflow에 전달합니다.
+5. 중앙 Workflow는 API 배포에 한해 같은 App의 짧은 수명 토큰을 Contents read로 제한해 발급하고,
+   전달받은 main-server source commit에서 모니터링 자산을 가져옵니다.
 
 개인 계정에 종속되는 장기 PAT는 사용하지 않습니다. 중앙 Workflow의 `GITHUB_TOKEN`은 별도로 부여한
-GHCR package Actions read 권한으로 private 이미지를 pull합니다.
+GHCR package Actions read 권한으로 private 이미지를 pull하고, main-server 소스는 GitHub App의
+Contents read 토큰으로만 읽습니다.
 
 ## 서비스 저장소 계약
 
@@ -141,3 +146,6 @@ systemd socket은 `Accept=yes`로 연결마다 짧은 handler service를 시작�
 - 운영 비밀값은 Git에 저장하지 않고 `/etc/catchnexttrading`에서 읽습니다.
 - 실제 배포 Workflow만 self-hosted runner를 사용하며 PR 시크릿 검사는 GitHub-hosted runner에서 실행합니다.
 - 배포 기록에는 서비스명, source commit과 image digest를 남기고 Blue/Green 서비스에는 color도 기록합니다.
+- API 배포가 15분 관찰까지 통과하면 같은 source commit의 Grafana·PMM 대시보드와 Prometheus 규칙을
+  렌더링하고 관련 모니터링 컨테이너만 재생성한다. 자산 적용 실패 시 이전 모니터링 release로 복구하고
+  Workflow를 실패 처리하되 이미 검증된 API 전환은 유지한다.
