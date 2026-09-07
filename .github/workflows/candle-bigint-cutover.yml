@@ -43,13 +43,14 @@ jobs:
         run: test "$(id -un)" = "cnt-auto-deploy"
       - name: 런타임 반영
         run: bash scripts/sync-runtime.sh
-      - name: 요청한 점검 단계 실행
-        env:
-          CUTOVER_ACTION: ${{ inputs.action }}
-          CUTOVER_SOURCE_SHA: ${{ inputs.source_sha }}
-        run: python3 /opt/catchnexttrading/runtime/scripts/candle_bigint_cutover.py "$CUTOVER_ACTION" "$CUTOVER_SOURCE_SHA"
+      - name: 모니터링 사전 확인 대상 확인
+        id: monitoring
+        run: |
+          if [[ -e /opt/catchnexttrading/state/monitoring-enabled ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: 모니터링 소스 읽기 토큰 발급
-        if: inputs.action == 'activate'
+        if: steps.monitoring.outputs.enabled == 'true' && (inputs.action == 'inspect' || inputs.action == 'migrate' || inputs.action == 'activate')
         id: monitoring-token
         uses: actions/create-github-app-token@v3
         with:
@@ -58,8 +59,13 @@ jobs:
           owner: catchNextMoving
           repositories: main-server
           permission-contents: read
+      - name: 요청한 점검 단계 실행
+        env:
+          CUTOVER_ACTION: ${{ inputs.action }}
+          CUTOVER_SOURCE_SHA: ${{ inputs.source_sha }}
+        run: python3 /opt/catchnexttrading/runtime/scripts/candle_bigint_cutover.py "$CUTOVER_ACTION" "$CUTOVER_SOURCE_SHA"
       - name: 새 버전 모니터링 자산 반영
-        if: inputs.action == 'activate'
+        if: steps.monitoring.outputs.enabled == 'true' && inputs.action == 'activate'
         env:
           GH_TOKEN: ${{ steps.monitoring-token.outputs.token }}
           CUTOVER_SOURCE_SHA: ${{ inputs.source_sha }}
