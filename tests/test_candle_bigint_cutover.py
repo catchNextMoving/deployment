@@ -54,7 +54,7 @@ class CutoverTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.release = cutover.Cutover(self.sha, state=self.root)
-        self.manifest = {f"V{i}__migration.sql": str(i) for i in range(1, 38)}
+        self.manifest = {f"V{i}__migration.sql": str(i) for i in range(1, 39)}
 
     def test_mismatched_api_batch_commit_fails_before_commands(self):
         path = self.hold / "weasel-batch.env"
@@ -70,7 +70,10 @@ class CutoverTest(unittest.TestCase):
                 self.release.images()
         with patch.object(cutover, "inspect_image", return_value=self.manifest):
             self.assertEqual(self.release.images()["migrations"], self.manifest)
-        next_version = dict(self.manifest, **{"V38__new.sql": "new"})
+        with patch.object(cutover, "inspect_image", return_value={k: v for k, v in self.manifest.items() if not k.startswith("V38__")}):
+            with self.assertRaises(ValueError):
+                self.release.images()
+        next_version = dict(self.manifest, **{"V39__new.sql": "new"})
         with patch.object(cutover, "inspect_image", return_value=next_version):
             with self.assertRaises(ValueError):
                 self.release.images()
@@ -86,6 +89,7 @@ class CutoverTest(unittest.TestCase):
             patch.object(self.release, "images", return_value={"source_sha": self.sha, "migrations": self.manifest}),
             patch.object(self.release, "stop_old"),
             patch.object(self.release, "disk_check"),
+            patch.object(cutover, "require_search_contract"),
             patch.object(cutover, "container_info", return_value=None),
             patch.object(cutover, "command", return_value=""),
             patch.object(cutover, "require_schema"),
@@ -108,6 +112,7 @@ class CutoverTest(unittest.TestCase):
         self.assertTrue((self.root / "backend-schema-minimum.json").exists())
         args = mocks[-1].call_args.args[0]
         self.assertIn("--spring.flyway.group=true", args)
+        self.assertIn("--spring.flyway.target=38", args)
         self.assertIn("--binance.ingestion.enabled=false", args)
         self.assertFalse(any(value.startswith("--job") for value in args))
         self.assertFalse(any("pg_dump" in str(call) for mock in mocks for call in mock.mock_calls))
@@ -128,6 +133,7 @@ class CutoverTest(unittest.TestCase):
     def test_running_migrator_is_not_duplicated_or_stopped(self):
         with patch.object(self.release, "images", return_value={}), \
              patch.object(self.release, "disk_check"), \
+             patch.object(cutover, "require_search_contract"), \
              patch.object(cutover, "command", return_value=""), \
              patch.object(cutover, "container_info", return_value={"running": True}), \
              patch.object(self.release, "stop_old") as stop:
@@ -135,10 +141,10 @@ class CutoverTest(unittest.TestCase):
                 self.release.migrate()
             stop.assert_not_called()
 
-    def test_abort_cannot_restore_old_binary_after_v37_commit(self):
+    def test_abort_cannot_restore_old_binary_after_v38_commit(self):
         self.release.set_phase("migrating")
         with patch.object(cutover, "container_info", return_value=None), \
-             patch.object(cutover, "db_version", return_value=37), \
+             patch.object(cutover, "db_version", return_value=38), \
              patch.object(cutover, "command") as command:
             with self.assertRaises(ValueError):
                 self.release.abort()
@@ -151,10 +157,10 @@ class CutoverTest(unittest.TestCase):
             upstream.assert_not_called()
 
     def test_all_partition_types_are_required(self):
-        with patch.object(cutover, "db_version", return_value=37), \
+        with patch.object(cutover, "db_version", return_value=38), \
              patch.object(cutover, "db", return_value="1"):
             with self.assertRaises(ValueError):
-                cutover.require_schema(37)
+                cutover.require_schema(38)
 
 
     def prepare_activation(self):
@@ -235,6 +241,27 @@ class CutoverTest(unittest.TestCase):
         command.assert_not_called()
         self.assertFalse(self.hold.exists())
         self.assertTrue((self.root / ("backend-release-aborted-" + self.sha)).exists())
+
+
+    def test_incompatible_search_server_blocks_before_downtime(self):
+        with patch.object(self.release, "images", return_value={}), \
+             patch.object(cutover, "require_search_contract", side_effect=ValueError("검색서버 호환 실패")), \
+             patch.object(self.release, "stop_old") as stop:
+            with self.assertRaisesRegex(ValueError, "검색서버"):
+                self.release.migrate()
+        stop.assert_not_called()
+        self.assertEqual(self.release.phase(), "prepared")
+
+    def test_search_contract_requires_both_requests_and_free_default(self):
+        (self.root / "analyize-server.env").write_text("color=blue\nport=18000\n")
+        with patch.object(cutover, "command", return_value='{"components":{"schemas":{}}}'):
+            with self.assertRaisesRegex(ValueError, "검색서버"):
+                cutover.require_search_contract()
+        models = {name: {"properties": {"account_tier": {"$ref": "#/components/schemas/AccountTier", "default": "FREE"}}}
+                  for name in ("AnalysisSearchRequest", "SearchResultsRequest")}
+        models["AccountTier"] = {"enum": ["FREE", "PAID"]}
+        with patch.object(cutover, "command", return_value=json.dumps({"components": {"schemas": models}})):
+            cutover.require_search_contract()
 
 
 if __name__ == "__main__":

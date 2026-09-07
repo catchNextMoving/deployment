@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V34 -> V37 캔들 bigint 점검 전환. 전체 DB 백업은 수행하지 않습니다."""
+"""V34 -> V38 캔들 bigint 점검 전환. 전체 DB 백업은 수행하지 않습니다."""
 import argparse
 import fcntl
 import json
@@ -76,7 +76,7 @@ def db_version():
 def require_schema(version):
     if db_version() != version:
         raise ValueError("예상한 DB 마이그레이션 버전과 다릅니다.")
-    expected = "bigint" if version == 37 else "integer"
+    expected = "bigint" if version == 38 else "integer"
     invalid = db("""
         SELECT count(*) FROM pg_partition_tree('kline_candle') p
         WHERE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid=p.relid
@@ -149,6 +149,24 @@ def upstream(port):
         raise
 
 
+
+def require_search_contract():
+    active = state_values(STATE / "analyize-server.env")
+    color = active.get("color")
+    port = active.get("port")
+    if color not in {"blue", "green"} or port != str(18000 if color == "blue" else 18001):
+        raise ValueError("활성 검색서버 상태를 확인하지 못했습니다.")
+    schema = json.loads(command(["curl", "--fail", "--silent", "--show-error", "--max-time", "5",
+                                 f"http://127.0.0.1:{port}/openapi.json"]))
+    models = schema.get("components", {}).get("schemas", {})
+    for name in ("AnalysisSearchRequest", "SearchResultsRequest"):
+        field = models.get(name, {}).get("properties", {}).get("account_tier", {})
+        reference = field.get("$ref", "")
+        enum = models.get(reference.rsplit("/", 1)[-1], field).get("enum", [])
+        if set(enum) != {"FREE", "PAID"} or field.get("default") != "FREE":
+            raise ValueError("검색서버의 이용 등급 요청 호환 버전을 먼저 배포해야 합니다.")
+
+
 def set_restart(name, policy):
     value = policy["Name"] or "no"
     if value == "on-failure" and policy["MaximumRetryCount"]:
@@ -175,8 +193,8 @@ class Cutover:
         if manifests[0] != manifests[1]:
             raise ValueError("API·Batch의 마이그레이션이 다릅니다.")
         versions = {int(re.fullmatch(r"V([0-9]+)__.+\.sql", name).group(1)) for name in manifests[0]}
-        if versions != set(range(1, 38)):
-            raise ValueError("이번 실행 경로는 검토된 V1~V37 이미지만 허용합니다.")
+        if versions != set(range(1, 39)):
+            raise ValueError("이번 실행 경로는 검토된 V1~V38 이미지만 허용합니다.")
         # job 선택 환경변수가 있으면 no-job 실행 계약을 보장할 수 없습니다.
         for line in Path(ENV_FILE).read_text().splitlines():
             if line.split("=", 1)[0].strip() in {"JOB", "BINANCE_INGESTION_JOB", "SPRING_APPLICATION_JSON"}:
@@ -185,10 +203,11 @@ class Cutover:
 
     def inspect(self):
         self.images()
+        require_search_contract()
         if self.phase() == "prepared":
             require_schema(34)
         self.disk_check()
-        print("API·Batch 커밋과 V1~V37 SQL 일치 확인. 현재 DB 버전:", db_version(), flush=True)
+        print("API·Batch 커밋과 V1~V38 SQL 일치 확인. 현재 DB 버전:", db_version(), flush=True)
 
     def disk_check(self):
         candle_bytes = int(db("SELECT sum(pg_total_relation_size(relid))::bigint FROM pg_partition_tree('kline_candle') WHERE isleaf;"))
@@ -251,6 +270,7 @@ return 503 '{"message":"서비스 점검 중입니다. 잠시 후 다시 이용�
         if self.phase() not in {"prepared", "paused", "migrating"}:
             raise ValueError("현재 상태에서는 DB 이전을 시작할 수 없습니다.")
         floor = self.images()
+        require_search_contract()
         self.disk_check()
         if self.phase() == "prepared":
             self.set_phase("paused")
@@ -277,13 +297,13 @@ return 503 '{"message":"서비스 점검 중입니다. 잠시 후 다시 이용�
                 print("캔들 값 비교 기준을 계산합니다.", flush=True)
                 atomic(self.work / "batch-job-count", db("SELECT count(*) FROM batch_job_execution;"))
                 atomic(before, candle_summary())
-            if db_version() != 37:
+            if db_version() != 38:
                 require_schema(34)
                 atomic(STATE / "backend-schema-minimum.json", json.dumps(floor))
                 self.set_phase("migrating")
                 if migrator:
                     command(["docker", "rm", MIGRATOR])
-                print("V35~V37을 하나의 Flyway 트랜잭션으로 적용합니다. 전체 DB 백업은 수행하지 않습니다.", flush=True)
+                print("V35~V38을 하나의 Flyway 트랜잭션으로 적용합니다. 전체 DB 백업은 수행하지 않습니다.", flush=True)
                 with (self.work / "migration.log").open("w") as log:
                     os.chmod(log.name, 0o600)
                     subprocess.run(["docker", "run", "--name", MIGRATOR, "--restart", "no",
@@ -291,9 +311,9 @@ return 503 '{"message":"서비스 점검 중입니다. 잠시 후 다시 이용�
                                     "--entrypoint", "java", self.pair["weasel-batch"]["image"],
                                     "-jar", "/app/application.jar", "--spring.profiles.active=prod",
                                     "--binance.ingestion.enabled=false", "--spring.batch.job.enabled=false",
-                                    "--spring.flyway.group=true", "--spring.flyway.target=37"],
+                                    "--spring.flyway.group=true", "--spring.flyway.target=38"],
                                    stdout=log, stderr=subprocess.STDOUT, check=True)
-            require_schema(37)
+            require_schema(38)
             print("변경 전후 캔들 값을 대조합니다.", flush=True)
             atomic(self.work / "after.csv", candle_summary())
             if before.read_bytes() != (self.work / "after.csv").read_bytes():
@@ -301,12 +321,12 @@ return 503 '{"message":"서비스 점검 중입니다. 잠시 후 다시 이용�
             if (self.work / "batch-job-count").read_text() != db("SELECT count(*) FROM batch_job_execution;"):
                 raise ValueError("마이그레이션 중 예상하지 않은 배치 실행 이력이 생겼습니다.")
             self.set_phase("migrated")
-            print("V37 및 단일 bigint 컬럼 확인. 캔들 대조 일치. 배치 job 실행 없음.", flush=True)
+            print("V38 및 단일 bigint 컬럼 확인. 캔들 대조 일치. 배치 job 실행 없음.", flush=True)
 
     def activate(self):
         if self.phase() not in {"migrated", "activated"}:
             raise ValueError("DB 검증 완료 후에만 새 서비스를 시작할 수 있습니다.")
-        require_schema(37)
+        require_schema(38)
         self.images()
         original = json.loads((self.work / "original.json").read_text())
         for name, info in original["containers"].items():
@@ -343,7 +363,7 @@ return 503 '{"message":"서비스 점검 중입니다. 잠시 후 다시 이용�
     def resume(self):
         if self.phase() != "activated":
             raise ValueError("새 버전 검증 후에만 점검을 해제할 수 있습니다.")
-        require_schema(37)
+        require_schema(38)
         for service in ("weasel-api", "weasel-batch"):
             active = state_values(STATE / (service + ".env"))
             if active.get("image") != self.pair[service]["image"] or active.get("source_sha") != self.sha:
@@ -385,7 +405,7 @@ return 503 '{"message":"서비스 점검 중입니다. 잠시 후 다시 이용�
         active = state_values(STATE / "weasel-batch.env")
         if active.get("source_sha") != self.sha or active.get("image") != self.pair["weasel-batch"]["image"]:
             raise ValueError("활성 Batch 이미지가 점검한 릴리스와 다릅니다.")
-        require_schema(37)
+        require_schema(38)
         bounds = db("SELECT to_char(min(open_time) AT TIME ZONE 'UTC','YYYY-MM-DD') || '|' || to_char(max(open_time) AT TIME ZONE 'UTC','YYYY-MM-DD') FROM kline_candle WHERE interval_code='1d' AND is_complete AND close_time<current_timestamp;")
         if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\|[0-9]{4}-[0-9]{2}-[0-9]{2}", bounds):
             raise ValueError("보충에 사용할 완료 일봉 기간을 확인하지 못했습니다.")
