@@ -59,4 +59,5 @@ sudo bash /home/wcwdfu/deployment/scripts/enable-deployment.sh
 [Nginx API 요청 제한](docs/nginx-rate-limits.md)을 참고합니다.
 
 DB 변경으로 점검 배포가 필요한 백엔드 릴리스는 [점검 릴리스 준비](docs/backend-maintenance-release.md)를 따릅니다.
-보류 장치를 먼저 켜면 메인서버 PR 병합 후에도 이미지 확보까지만 수행하고 운영 전환을 기다립니다.
+보류 장치를 먼저 켜면 메인서버 PR 병합 후에도 이미지 확보까지만 수행합니다. 전용 점검 Workflow에서
+DB 이전, 새 버전 검증, 공개·배치 재개와 장기봉 보충을 차례대로 실행합니다.
