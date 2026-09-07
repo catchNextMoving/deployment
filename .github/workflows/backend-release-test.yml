@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - 'scripts/backend-release-*.sh'
+      - 'scripts/backend_image.py'
+      - 'scripts/candle_bigint_cutover.py'
+      - 'tests/test_candle_bigint_cutover.py'
+      - '.github/workflows/candle-bigint-cutover.yml'
       - 'scripts/deploy-service.sh'
       - 'scripts/run-batch.sh'
       - 'scripts/handle-manual-batch-connection.sh'
@@ -21,6 +25,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: 실제 진입점의 보류·차단·실패 동작 검사
         run: python3 -m unittest discover -s tests -p test_backend_release_guard.py -v
+      - name: bigint 전환과 이미지 스키마 검증 검사
+        run: python3 -m unittest discover -s tests -p test_candle_bigint_cutover.py -v
       - name: 배포 스크립트 정적 검사
         run: shellcheck scripts/backend-release-guard.sh scripts/backend-release-control.sh scripts/deploy-service.sh scripts/run-batch.sh scripts/handle-manual-batch-connection.sh
       - name: 기존 수동 배치 입력 규칙 검사

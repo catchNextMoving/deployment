@@ -137,6 +137,17 @@ if [[ "${action}" == "deploy" ]]; then
   docker pull "${image}"
 fi
 
+# 점검 전환 이후에는 DB 이력에 없는 구버전 이미지를 다시 실행하지 않습니다.
+if [[ -s "${STATE_ROOT}/backend-schema-minimum.json" \
+  && ( "${service}" == "weasel-api" || "${service}" == "weasel-batch" ) ]]; then
+  schema_image="${image}"
+  if [[ "${action}" == rollback ]]; then
+    schema_image="$(sed -n 's/^image=//p' "${STATE_ROOT}/${service}.previous.env" | head -n 1)"
+  fi
+  python3 "$(dirname "${BASH_SOURCE[0]}")/backend_image.py" \
+    "${schema_image}" "${STATE_ROOT}/backend-schema-minimum.json"
+fi
+
 if [[ "${action}" == "deploy" && "${service}" == "weasel-api" ]]; then
   [[ -S /run/catchnexttrading/manual-batch.sock ]] || {
     echo "Manual batch launcher socket is not ready." >&2
