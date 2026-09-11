@@ -114,6 +114,31 @@ class SecurityBoundaryTest(unittest.TestCase):
         self.assertNotIn("SEARCH_CONTINUITY_WEASEL_SESSION", captured["env"])
         self.assertEqual("kept", captured["env"]["SAFE_VALUE"])
 
+    def test_csrf_bootstrap_adds_cookie_and_decoded_header_to_unsafe_requests(self):
+        client = MODULE.ApiClient("https://catchnexttrading.com", "session-value", 1)
+        with mock.patch.object(
+            client,
+            "request",
+            return_value=(200, b'{"status":"ok"}', {
+                "Set-Cookie": "XSRF-TOKEN=token%3Dvalue; Path=/; SameSite=Lax",
+            }),
+        ):
+            client.bootstrap_csrf()
+
+        headers = client.request_headers("POST")
+
+        self.assertEqual("token=value", headers["X-XSRF-TOKEN"])
+        self.assertEqual(
+            "WEASEL_SESSION=session-value; XSRF-TOKEN=token%3Dvalue",
+            headers["Cookie"],
+        )
+
+    def test_unsafe_request_is_rejected_before_csrf_bootstrap(self):
+        client = MODULE.ApiClient("https://catchnexttrading.com", "session-value", 1)
+
+        with self.assertRaises(MODULE.ProbeError):
+            client.request_headers("POST")
+
 
 class EvidenceTest(unittest.TestCase):
     def record(self, created_at, completed_at):
