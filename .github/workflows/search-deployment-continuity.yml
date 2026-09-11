@@ -1,0 +1,180 @@
+name: Verify search continuity during Blue Green deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Service to redeploy with its currently active image
+        required: true
+        default: weasel-api
+        type: choice
+        options:
+          - weasel-api
+          - analyize-server
+      ingress:
+        description: Fixed ingress used by the continuity probe
+        required: true
+        default: public
+        type: choice
+        options:
+          - public
+          - host-nginx
+      overlap_searches:
+        description: Maximum number of searches submitted before cutover
+        required: true
+        default: 8
+        type: number
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: catchnext-onprem-production
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  verify:
+    name: Verify ${{ inputs.service }} search continuity
+    runs-on:
+      - self-hosted
+      - canect-onprem
+      - deployment
+    timeout-minutes: 45
+    environment: production
+
+    steps:
+      - name: Check out central deployment repository
+        uses: actions/checkout@v6
+
+      - name: Validate runner and runtime
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(id -un)" = "cnt-auto-deploy"
+          docker version >/dev/null
+          test -d /opt/catchnexttrading
+
+      - name: Validate protected test session
+        shell: bash
+        env:
+          WEASEL_SESSION: ${{ secrets.SEARCH_CONTINUITY_WEASEL_SESSION }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$WEASEL_SESSION"
+
+      - name: Resolve current release
+        id: current-release
+        shell: bash
+        env:
+          DEPLOY_SERVICE: ${{ inputs.service }}
+        run: |
+          set -Eeuo pipefail
+          state_file="/opt/catchnexttrading/state/${DEPLOY_SERVICE}.env"
+          test -s "$state_file"
+
+          state_value() {
+            local key="$1"
+            local value
+            value="$(sed -n "s/^${key}=//p" "$state_file" | head -n 1)"
+            test -n "$value"
+            printf '%s' "$value"
+          }
+
+          image="$(state_value image)"
+          source_repository="$(state_value source_repository)"
+          source_sha="$(state_value source_sha)"
+
+          case "$DEPLOY_SERVICE" in
+            weasel-api)
+              expected_image='ghcr.io/catchnextmoving/weasel-api'
+              expected_repository='catchNextMoving/main-server'
+              ;;
+            analyize-server)
+              expected_image='ghcr.io/catchnextmoving/analyize-server'
+              expected_repository='catchNextMoving/analyize-server'
+              ;;
+          esac
+
+          [[ "$image" =~ ^${expected_image}@sha256:[0-9a-f]{64}$ ]]
+          test "$source_repository" = "$expected_repository"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]]
+
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "source_repository=$source_repository" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install current runtime assets
+        shell: bash
+        run: bash scripts/sync-runtime.sh
+
+      - name: Detect monitoring asset synchronization
+        id: monitoring-assets
+        shell: bash
+        env:
+          DEPLOY_SERVICE: ${{ inputs.service }}
+        run: |
+          if [[ "$DEPLOY_SERVICE" == "weasel-api" \
+            && -e /opt/catchnexttrading/state/monitoring-enabled ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create main-server monitoring source token
+        id: monitoring-source-token
+        if: steps.monitoring-assets.outputs.enabled == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.CNT_DEPLOY_CLIENT_ID }}
+          private-key: ${{ secrets.CNT_DEPLOY_APP_PRIVATE_KEY }}
+          owner: catchNextMoving
+          repositories: main-server
+          permission-contents: read
+
+      - name: Run deployment continuity probe
+        shell: bash
+        env:
+          SEARCH_CONTINUITY_WEASEL_SESSION: ${{ secrets.SEARCH_CONTINUITY_WEASEL_SESSION }}
+          DEPLOY_SERVICE: ${{ inputs.service }}
+          INGRESS: ${{ inputs.ingress }}
+          OVERLAP_SEARCHES: ${{ inputs.overlap_searches }}
+          DEPLOY_IMAGE: ${{ steps.current-release.outputs.image }}
+          SOURCE_REPOSITORY: ${{ steps.current-release.outputs.source_repository }}
+          SOURCE_SHA: ${{ steps.current-release.outputs.source_sha }}
+          GH_TOKEN: ${{ steps.monitoring-source-token.outputs.token }}
+        run: |
+          set -Eeuo pipefail
+          case "$INGRESS" in
+            public) base_url='https://catchnexttrading.com' ;;
+            host-nginx) base_url='http://127.0.0.1:18080' ;;
+            *) echo "Unsupported ingress: $INGRESS" >&2; exit 2 ;;
+          esac
+          python3 scripts/search_deployment_continuity.py \
+            --service "$DEPLOY_SERVICE" \
+            --base-url "$base_url" \
+            --overlap-searches "$OVERLAP_SEARCHES" \
+            --report search-deployment-continuity-report.json \
+            -- \
+            /opt/catchnexttrading/runtime/scripts/deploy-service.sh \
+            "$DEPLOY_SERVICE" \
+            "$DEPLOY_IMAGE" \
+            "$SOURCE_REPOSITORY" \
+            "$SOURCE_SHA"
+
+      - name: Upload continuity report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: search-deployment-continuity-${{ inputs.service }}-${{ github.run_id }}
+          path: search-deployment-continuity-report.json
+          if-no-files-found: warn
+          retention-days: 14

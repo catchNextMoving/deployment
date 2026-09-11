@@ -605,6 +605,8 @@ deploy_blue_green() {
     fi
   fi
 
+  echo "Traffic switched: ${service} ${target_color} at $(date +%s)."
+
   if [[ -n "${active_color}" ]]; then
     cp -- "${state_file}" "${previous_state_file}.next"
     mv -Tf -- "${previous_state_file}.next" "${previous_state_file}"
