@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import http.cookies
 import json
 import math
 import os
@@ -204,7 +205,12 @@ def generate_chart_fixture(path: Path, width: int = 1280, height: int = 720) -> 
 class ApiClient:
     def __init__(self, base_url: str, session_value: str, timeout: float) -> None:
         self.base_url = validate_base_url(base_url)
-        self.cookie = session_value if session_value.startswith("WEASEL_SESSION=") else f"WEASEL_SESSION={session_value}"
+        self.session_cookie = (
+            session_value if session_value.startswith("WEASEL_SESSION=")
+            else f"WEASEL_SESSION={session_value}"
+        )
+        self.csrf_cookie_value: str | None = None
+        self.csrf_header_value: str | None = None
         self.timeout = timeout
         self.ssl_context = ssl.create_default_context()
         self.opener = urllib.request.build_opener(
@@ -216,6 +222,34 @@ class ApiClient:
     def open(self, request: urllib.request.Request, timeout: float):
         return self.opener.open(request, timeout=timeout)
 
+    def bootstrap_csrf(self) -> None:
+        _, _, headers = self.request("GET", "/api/v1/public/ping")
+        set_cookie = next(
+            (value for name, value in headers.items() if name.lower() == "set-cookie"),
+            None,
+        )
+        if not set_cookie:
+            raise ProbeError("CSRF bootstrap did not return a Set-Cookie header")
+        cookies = http.cookies.SimpleCookie()
+        cookies.load(set_cookie)
+        morsel = cookies.get("XSRF-TOKEN")
+        if morsel is None or not morsel.value:
+            raise ProbeError("CSRF bootstrap did not return an XSRF-TOKEN cookie")
+        self.csrf_cookie_value = morsel.value
+        self.csrf_header_value = urllib.parse.unquote(morsel.value)
+
+    def request_headers(self, method: str) -> dict[str, str]:
+        cookies = [self.session_cookie]
+        headers = {"Accept": "application/json"}
+        if self.csrf_cookie_value is not None:
+            cookies.append(f"XSRF-TOKEN={self.csrf_cookie_value}")
+        if method.upper() in {"DELETE", "PATCH", "POST", "PUT"}:
+            if self.csrf_header_value is None:
+                raise ProbeError("CSRF token was not initialized before an unsafe request")
+            headers["X-XSRF-TOKEN"] = self.csrf_header_value
+        headers["Cookie"] = "; ".join(cookies)
+        return headers
+
     def request(
         self,
         method: str,
@@ -223,7 +257,7 @@ class ApiClient:
         body: bytes | None = None,
         headers: dict[str, str] | None = None,
     ) -> tuple[int, bytes, dict[str, str]]:
-        request_headers = {"Accept": "application/json", "Cookie": self.cookie}
+        request_headers = self.request_headers(method)
         if headers:
             request_headers.update(headers)
         request = urllib.request.Request(
@@ -335,7 +369,11 @@ class SseObserver:
 
     def _run(self) -> None:
         while not self._stop.is_set():
-            headers = {"Accept": "text/event-stream", "Cache-Control": "no-cache", "Cookie": self.client.cookie}
+            headers = {
+                "Accept": "text/event-stream",
+                "Cache-Control": "no-cache",
+                "Cookie": self.client.request_headers("GET")["Cookie"],
+            }
             if self.last_event_id:
                 headers["Last-Event-ID"] = self.last_event_id
             request = urllib.request.Request(
@@ -586,6 +624,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         raise ProbeError("A deployment command is required after --")
 
     client = ApiClient(args.base_url, session, args.http_timeout)
+    client.bootstrap_csrf()
     before_auth = client.auth_me()
     run_id = uuid.uuid4().hex
     records: list[SearchRecord] = []

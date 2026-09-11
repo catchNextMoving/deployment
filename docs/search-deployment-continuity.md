@@ -31,7 +31,8 @@ readiness 확인만으로는 실제 사용자 검색, SSE 재연결, DB snapshot
 2개 제한은 적용된다.
 
 테스트는 기본적으로 자체 생성한 합성 캔들 PNG를 사용한다. 실제 사용자 첨부파일을 fixture로 재사용하지
-않는다. 생성한 thread는 검증이 끝나면 API로 soft delete한다.
+않는다. 실행기는 프런트엔드와 동일하게 공개 ping으로 `XSRF-TOKEN`을 먼저 발급받고 unsafe 요청마다
+cookie와 `X-XSRF-TOKEN` header를 함께 전송한다. 생성한 thread는 검증이 끝나면 API로 soft delete한다.
 
 ## 실행
 
