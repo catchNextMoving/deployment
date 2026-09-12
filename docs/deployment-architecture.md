@@ -73,7 +73,7 @@ Contents read 토큰으로만 읽습니다.
   서비스 저장소에는 별도 호스트 Nginx 수정 도구를 두지 않습니다. [운영 절차](nginx-loadtest-exemption.md)를 따릅니다.
 - Docker 내부 `search-gateway`가 검색서버 color 전환을 소유하며 외부 또는 호스트 포트를 공개하지 않습니다.
 - Prometheus·Grafana·Loki·Alloy·Alertmanager·PMM과 exporter는 애플리케이션 color와 무관하게 상시 실행합니다.
-- 현황 API 카드는 중앙 배포에서 운영 슬롯 표시 규칙을 적용하며, 현재 수집 값이 없는 color는 연결 끊김으로 표시합니다.
+- 현황 API·검색서버 카드는 중앙 배포에서 운영 슬롯 표시 규칙을 적용하며, 현재 수집 값이 없는 color는 연결 끊김으로 표시합니다.
 - Grafana와 PMM 화면은 기본적으로 loopback에 바인딩하며 승인된 RFC1918 사설 주소에만 직접 공개합니다.
 - PMM Client는 Docker 내부 TLS로 PMM Server에 연결하고, PostgreSQL Query Analytics는 `pg_stat_statements`를 사용합니다.
 

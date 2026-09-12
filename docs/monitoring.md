@@ -4,7 +4,7 @@
 exporter를 상시 실행한다. 애플리케이션 대시보드와 Prometheus 알림 규칙은 중앙에 복제하지 않고
 `catchNextMoving/main-server`의 검증된 40자 commit SHA에서 받아 환경 값을 렌더링한다.
 메인서버의 PMM PostgreSQL 대시보드도 같은 SHA에서 렌더링하고, PMM Grafana에 파일 provisioning으로
-자동 설치한다. 운영 API 상태 카드의 슬롯 표시 규칙은 중앙 배포에서 적용한다. PMM은 중앙 Prometheus와 PMM 내부 Metrics·ClickHouse datasource를 고정 UID로 연결한다.
+자동 설치한다. 운영 API·검색서버 상태 카드의 슬롯 표시 규칙은 중앙 배포에서 적용한다. PMM은 중앙 Prometheus와 PMM 내부 Metrics·ClickHouse datasource를 고정 UID로 연결한다.
 
 검색 서버 저장소의 구현은 중앙 배포 범위가 아니다. 검색 수집은 기본 비활성 상태이며 검색 서버가
 인증된 `GET /metrics`와 JSON 로그 계약을 제공한 뒤 중앙 플래그로 연결한다.
@@ -115,11 +115,11 @@ sudo bash /opt/catchnexttrading/runtime/scripts/rollback-monitoring-assets.sh
 전환 관찰 중에는 실행 중인 두 color를 모두 직접 수집하고 종료된 color는 제거한다. API target에는
 `service`, `environment`, `instance`, `deployment_slot` 라벨을 붙인다.
 
-현황 대시보드의 API 카드는 블루·그린을 항상 표시한다. 현재 수집 값이 `1`이면 `정상`, `0`이거나
+현황 대시보드의 API·검색서버 카드는 블루·그린을 항상 표시한다. 현재 수집 값이 `1`이면 `정상`, `0`이거나
 종료 후 target에서 제거되어 값이 없으면 `연결 끊김`으로 표시한다. 기간 전체의 마지막 정상 값을
 재사용하지 않고 조회 종료 시점의 instant query를 사용하므로, 최근 24시간을 선택해도 종료된 슬롯이
 정상으로 남지 않는다. 현재 상태를 확인할 때는 조회 종료 시점을 `now`로 둔다.
-정상 종료한 이전 슬롯의 `연결 끊김`은 전체 API 장애를 의미하지 않는다. 표시용 0은 Prometheus에
+정상 종료한 이전 슬롯의 `연결 끊김`은 전체 서비스 장애를 의미하지 않는다. 표시용 0은 Prometheus에
 저장하지 않아 기존 수집 대상과 장애 알림에는 영향을 주지 않는다.
 
 이 운영 슬롯 표시 규칙은 중앙의 `configure-api-status-dashboard.py`가 메인서버 대시보드 렌더링 후
