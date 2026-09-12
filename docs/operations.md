@@ -262,6 +262,11 @@ color를 원자적으로 전환합니다. API 전환 전에 bootstrap을 먼저 
 color로 전달하고 나머지 경로는 프론트 정적 파일로 제공합니다. 별도 Nginx 컨테이너인 `search-gateway`는
 Docker 내부에서만 활성 검색 color를 라우팅합니다. 검색서버와 gateway는 외부에 직접 공개하지 않습니다.
 
+개발 PC 부하 테스트의 IP 제한 예외는 중앙 저장소의
+[`scripts/nginx-loadtest-exemption.py`](../scripts/nginx-loadtest-exemption.py)로 제어합니다.
+[예외 on/off 및 이관 절차](nginx-loadtest-exemption.md)를 따르며, 예외가 켜진 상태에서는 배포나
+Nginx 설정 적용을 실행하지 않습니다. 서비스 저장소의 예전 스크립트 복사본은 사용하지 않습니다.
+
 bootstrap은 다음 인증서와 개인키가 모두 있을 때 TLS 설정을 설치합니다.
 
 ```text
