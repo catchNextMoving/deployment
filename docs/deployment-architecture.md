@@ -69,6 +69,8 @@ Contents read 토큰으로만 읽습니다.
 - `weasel-batch`는 실행 이미지만 기록하며 systemd가 자동 또는 수동 one-shot 작업으로 실행합니다.
 - PostgreSQL, 두 Redis, 내부 검색 gateway와 로컬 SSD 데이터는 애플리케이션 color와 무관하게 한 벌만 공유합니다.
 - 호스트 Nginx는 공개 프론트/API ingress와 API color 전환을 소유합니다.
+- 개발 PC 부하 테스트용 Nginx IP 예외 on/off, 복구, 전용 테스트·CI도 중앙 저장소가 소유합니다.
+  서비스 저장소에는 별도 호스트 Nginx 수정 도구를 두지 않습니다. [운영 절차](nginx-loadtest-exemption.md)를 따릅니다.
 - Docker 내부 `search-gateway`가 검색서버 color 전환을 소유하며 외부 또는 호스트 포트를 공개하지 않습니다.
 - Prometheus·Grafana·Loki·Alloy·Alertmanager·PMM과 exporter는 애플리케이션 color와 무관하게 상시 실행합니다.
 - 현황 API 카드는 중앙 배포에서 운영 슬롯 표시 규칙을 적용하며, 현재 수집 값이 없는 color는 연결 끊김으로 표시합니다.

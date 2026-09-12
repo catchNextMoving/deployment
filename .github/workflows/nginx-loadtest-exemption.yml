@@ -1,0 +1,32 @@
+name: Nginx 부하 테스트 IP 예외 검사
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/nginx-loadtest-exemption.py'
+      - 'scripts/sync-runtime.sh'
+      - 'tests/test_nginx_loadtest_exemption.py'
+      - 'nginx/**'
+      - '.github/workflows/nginx-loadtest-exemption.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nginx-exemption:
+    name: 격리 Nginx 예외와 복구 검사
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 저장소 체크아웃
+        uses: actions/checkout@v6
+      - name: Python 준비
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: 실제 Nginx 설정과 IP 예외 및 복구 검사
+        env:
+          RUN_NGINX_DOCKER: 'yes'
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 -m unittest discover -s tests -p 'test_nginx_loadtest_exemption.py' -v
