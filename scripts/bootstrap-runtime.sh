@@ -32,6 +32,17 @@ install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 "${RUNTIME_ROOT}/stat
 install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 "${RUNTIME_ROOT}/state/nginx"
 install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 "${RUNTIME_ROOT}/state/search-gateway"
 install -d -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0750 "${RUNTIME_ROOT}/state/pending"
+deployment_lock="${RUNTIME_ROOT}/state/deployment.lock"
+[[ ! -L "${deployment_lock}" ]] || {
+  echo "Deployment lock must not be a symbolic link: ${deployment_lock}" >&2
+  exit 1
+}
+if [[ ! -e "${deployment_lock}" ]]; then
+  install -o "${RUNNER_USER}" -g "${RUNNER_USER}" -m 0640 /dev/null "${deployment_lock}"
+else
+  chown "${RUNNER_USER}:${RUNNER_USER}" "${deployment_lock}"
+  chmod 0640 "${deployment_lock}"
+fi
 install -d -o "${RUNNER_USER}" -g www-data -m 2750 "${RUNTIME_ROOT}/frontend"
 install -d -o "${RUNNER_USER}" -g www-data -m 2750 "${RUNTIME_ROOT}/frontend/releases"
 container_data_directories=(

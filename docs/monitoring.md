@@ -93,7 +93,9 @@ sudo bash /opt/catchnexttrading/runtime/scripts/test-monitoring.sh
 bootstrap은 기존 `/etc/catchnexttrading/weasel.env`에 운영 메트릭 활성화 값과 무작위 비밀번호를
 원자적으로 기록한다. 기존 API 컨테이너는 변경하지 않으며 다음 API 배포부터 적용된다.
 `enable-pmm-postgres-query-analytics.sh`는 `pg_stat_statements`를 preload하기 위해 PostgreSQL을 한 번
-재시작하므로 짧은 DB 중단을 전제로 실행한다. 실제 쿼리 값 예시는 수집하지 않는다.
+재시작하므로 짧은 DB 중단을 전제로 실행한다. 이 작업은 애플리케이션 배포와 같은 lock을 사용하며,
+PostgreSQL 복구 후 활성 검색 color를 재시작하고 직접·gateway readiness를 확인한다. 검색 복구 검증이
+실패하면 스크립트도 실패한다. 실제 쿼리 값 예시는 수집하지 않는다.
 `start-monitoring.sh`는 최소 권한 `weasel_monitor` DB 계정을 생성·갱신하고 PMM 서버·클라이언트를 포함한
 모니터링 컨테이너를 기동한 뒤 운영 PostgreSQL 등록까지 검증한다.
 
