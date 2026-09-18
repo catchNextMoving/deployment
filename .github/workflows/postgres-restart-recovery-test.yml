@@ -1,0 +1,35 @@
+name: PostgreSQL restart recovery test
+
+on:
+  pull_request:
+    paths:
+      - scripts/recover-search-after-postgres-restart.sh
+      - scripts/bootstrap-runtime.sh
+      - scripts/start-infra.sh
+      - scripts/enable-pmm-postgres-query-analytics.sh
+      - scripts/upgrade-infra-versions.sh
+      - tests/test_postgres_restart_recovery.py
+      - docs/operations.md
+      - docs/monitoring.md
+      - docs/deployment-architecture.md
+      - .github/workflows/postgres-restart-recovery-test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run recovery tests
+        run: python3 -m unittest tests/test_postgres_restart_recovery.py -v
+      - name: Check shell scripts
+        run: |
+          shellcheck \
+            scripts/recover-search-after-postgres-restart.sh \
+            scripts/bootstrap-runtime.sh \
+            scripts/start-infra.sh \
+            scripts/enable-pmm-postgres-query-analytics.sh \
+            scripts/upgrade-infra-versions.sh

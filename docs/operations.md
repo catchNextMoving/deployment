@@ -67,6 +67,16 @@ Redis와 내부 검색 gateway는 호스트 포트를 공개하지 않고 `catch
 접근할 수 있습니다. 새 PostgreSQL volume의 최초 초기화 때 pgvector extension과 `search_readonly`
 계정을 만들고, 이후 기동에서도 pgvector extension 존재 여부를 다시 확인합니다.
 
+PostgreSQL 컨테이너가 새로 생성되거나 재시작되면 기존 검색서버 connection pool에는 종료된 연결이
+남을 수 있습니다. 중앙의 PostgreSQL 수명주기 스크립트는 배포 lock을 공유하고, PostgreSQL 세대 변경을
+감지한 뒤 현재 활성 검색 color를 재시작합니다. 검색서버 직접 readiness와 내부 gateway 경유 readiness가
+모두 성공해야 작업이 완료됩니다. 활성 검색 배포 상태가 아직 없으면 복구 단계는 건너뜁니다.
+
+운영 중 `docker restart catchnext-postgres`를 단독으로 실행하지 않습니다. 불가피하게 중앙 스크립트 밖에서
+PostgreSQL을 재시작했다면 DB가 healthy가 된 직후
+`/opt/catchnexttrading/runtime/scripts/recover-search-after-postgres-restart.sh`를 실행해야 합니다. 이 복구는
+운영 안전망이며, 검색서버 자체의 끊어진 pooled connection 폐기·재연결 처리를 대체하지 않습니다.
+
 ### 개발 PC pgAdmin 접속
 
 PostgreSQL의 `15432` 포트는 loopback 전용이므로 공유기 포트포워딩이나 UFW 허용 규칙을 추가하지 않습니다.

@@ -3,6 +3,11 @@ set -Eeuo pipefail
 
 readonly CONFIG_ROOT="${MONITORING_CONFIG_ROOT:-/etc/catchnexttrading}"
 readonly POSTGRES_CONTAINER="${MONITORING_POSTGRES_CONTAINER:-catchnext-postgres}"
+SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_ROOT
+readonly SEARCH_RECOVERY_SCRIPT="${SEARCH_RECOVERY_SCRIPT:-${SCRIPT_ROOT}/recover-search-after-postgres-restart.sh}"
+readonly STATE_ROOT="${CATCHNEXT_STATE_ROOT:-/opt/catchnexttrading/state}"
+readonly DEPLOYMENT_LOCK_FILE="${STATE_ROOT}/deployment.lock"
 
 if [[ ${EUID} -ne 0 ]]; then
   echo "Run with sudo: sudo bash $0" >&2
@@ -21,6 +26,13 @@ for file in infra.env monitoring.env; do
     exit 1
   }
 done
+[[ -d "${STATE_ROOT}" ]] || {
+  echo "Deployment state directory is missing: ${STATE_ROOT}" >&2
+  exit 1
+}
+exec 9>"${DEPLOYMENT_LOCK_FILE}"
+flock 9
+
 [[ "$(docker inspect "${POSTGRES_CONTAINER}" --format '{{.State.Running}}' 2>/dev/null || true)" == "true" ]] || {
   echo "PostgreSQL container is not running." >&2
   exit 1
@@ -75,6 +87,12 @@ SQL
     echo "PostgreSQL did not become healthy after enabling pg_stat_statements." >&2
     exit 1
   }
+  [[ -f "${SEARCH_RECOVERY_SCRIPT}" ]] || {
+    echo "Search recovery script is missing: ${SEARCH_RECOVERY_SCRIPT}" >&2
+    exit 1
+  }
+  SEARCH_RECOVERY_LOCK_HELD=true \
+    bash "${SEARCH_RECOVERY_SCRIPT}" "pg_stat_statements preload restarted PostgreSQL"
 fi
 
 docker exec --env PGPASSWORD="${postgres_password}" \

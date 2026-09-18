@@ -68,6 +68,8 @@ Contents read 토큰으로만 읽습니다.
   `current` symlink를 원자적으로 바꿉니다.
 - `weasel-batch`는 실행 이미지만 기록하며 systemd가 자동 또는 수동 one-shot 작업으로 실행합니다.
 - PostgreSQL, 두 Redis, 내부 검색 gateway와 로컬 SSD 데이터는 애플리케이션 color와 무관하게 한 벌만 공유합니다.
+- PostgreSQL을 시작·재시작·교체하는 중앙 작업은 애플리케이션 배포 lock으로 직렬화합니다. 컨테이너 세대가
+  바뀌면 활성 검색 color를 재시작하고 검색서버 직접 및 gateway 경유 readiness를 모두 검증합니다.
 - 호스트 Nginx는 공개 프론트/API ingress와 API color 전환을 소유합니다.
 - 개발 PC 부하 테스트용 Nginx IP 예외 on/off, 복구, 전용 테스트·CI도 중앙 저장소가 소유합니다.
   서비스 저장소에는 별도 호스트 Nginx 수정 도구를 두지 않습니다. [운영 절차](nginx-loadtest-exemption.md)를 따릅니다.
