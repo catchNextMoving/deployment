@@ -154,11 +154,15 @@ chmod 0644 "${STATE_ROOT}/targets/"*.json
 
 bash "${REPOSITORY_ROOT}/scripts/sync-runtime.sh"
 
-for unit in catchnext-monitoring-storage-metrics.service catchnext-monitoring-storage-metrics.timer; do
+for unit in \
+  catchnext-monitoring-storage-metrics.service \
+  catchnext-monitoring-storage-metrics.timer \
+  catchnext-pmm-recovery.service; do
   install -o root -g root -m 0644 \
     "${REPOSITORY_ROOT}/systemd/${unit}" "/etc/systemd/system/${unit}"
 done
 systemctl daemon-reload
+systemctl enable catchnext-pmm-recovery.service
 
 echo "Monitoring bootstrap completed."
 echo "Next: sync-monitoring-assets.sh <main-server-source-sha>"

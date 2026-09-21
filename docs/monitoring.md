@@ -99,6 +99,34 @@ PostgreSQL 복구 후 활성 검색 color를 재시작하고 직접·gateway rea
 `start-monitoring.sh`는 최소 권한 `weasel_monitor` DB 계정을 생성·갱신하고 PMM 서버·클라이언트를 포함한
 모니터링 컨테이너를 기동한 뒤 운영 PostgreSQL 등록까지 검증한다.
 
+### 강제 종료 후 PMM 자동 복구
+
+PMM Server는 내부 PostgreSQL 데이터를 `catchnext-pmm-data` 볼륨에 저장한다. 물리 서버가 강제로
+종료되면 `/srv/postgres*/postmaster.pid`와 `/run/postgresql/.s.PGSQL.*.lock`,
+`/tmp/.s.PGSQL.*.lock`이 남을 수 있다.
+다음 컨테이너의 같은 PID를 PostgreSQL로 오인하면 PMM readiness가 계속 실패한다.
+`catchnext-pmm-recovery.service`는 Docker 기동 뒤 PMM의 health 상태를 확인하고 다음 조건을 모두
+만족할 때에만 같은 PID를 가진 stale 런타임 파일을 제거한다.
+
+- PMM 컨테이너가 실행 중이지만 healthy가 아니다.
+- 내부 PostgreSQL PID 또는 소켓 lock 파일의 첫 줄이 숫자 PID다.
+- 해당 PID의 실행 파일이 PostgreSQL이 아니다.
+
+정리 후 PMM 컨테이너를 한 번 재시작하고 최대 3분 동안 healthy 상태를 검증한다. 실제 PostgreSQL
+프로세스가 확인되면 런타임 파일을 건드리지 않고 실패하므로 데이터 볼륨의 임의 삭제로 이어지지 않는다.
+이 단위는 `bootstrap-monitoring.sh`가 설치·활성화하며, 모니터링이 활성화된 서버의 다음 부팅부터 자동
+실행된다. 수동 복구와 상태 확인은 다음 명령을 사용한다.
+
+```bash
+sudo systemctl restart catchnext-pmm-recovery.service
+systemctl status catchnext-pmm-recovery.service --no-pager
+docker inspect catchnext-pmm-server --format '{{.State.Health.Status}}'
+```
+
+복구 구현은 중앙 배포 저장소의 `scripts/recover-pmm-after-unclean-shutdown.sh`와
+`systemd/catchnext-pmm-recovery.service`가 소유한다. PMM 이미지나 메인 서버 애플리케이션 저장소에서
+별도 처리하지 않는다.
+
 최초 설치 이후의 정상 API 배포는 15분 관찰을 통과한 source SHA로 새 monitoring release를 자동 생성하고,
 Prometheus·Grafana·PMM Server·PostgreSQL exporter를 재생성해 적용한다. 대시보드 조회 검증이 실패하면
 직전 monitoring release로 자동 복구하며 API 전환은 유지한 채 Workflow를 실패 처리한다.
