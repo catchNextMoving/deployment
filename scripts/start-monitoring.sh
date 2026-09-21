@@ -69,6 +69,8 @@ docker compose \
     prometheus grafana pmm-server loki alloy alertmanager \
     postgres-exporter redis-session-exporter redis-search-exporter node-exporter
 
+bash "${RUNTIME_ROOT}/scripts/recover-pmm-after-unclean-shutdown.sh"
+
 wait_for_url() {
   local name="$1"
   local url="$2"
